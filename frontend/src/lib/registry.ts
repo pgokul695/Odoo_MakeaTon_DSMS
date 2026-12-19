@@ -19,6 +19,7 @@ export type ActionIconId =
   | "garage"
   | "simulators"
   | "payroll"
+  | "accounting"
   | "referrals"
   | "documents"
   | "transport"
@@ -269,6 +270,19 @@ export const ACTION_REGISTRY: RegistryEntry[] = [
     keywords: ["payroll", "salary", "staff", "payouts"],
     requiredPermissions: ["finance.manage"],
     requiredCapabilities: ["staff.payroll"],
+    contexts: ["sidebar", "quick_link", "command_palette"],
+  },
+  {
+    id: "accounting",
+    label: "Accounting",
+    description: "Trial balance, GST summary, and ledgers",
+    category: "Finance",
+    navGroup: "Finance",
+    icon: "finance",
+    href: "/accounting",
+    keywords: ["accounting", "ledger", "trial balance", "gst", "credit notes"],
+    requiredPermissions: ["finance.manage"],
+    requiredCapabilities: ["finance.ledgers"],
     contexts: ["sidebar", "quick_link", "command_palette"],
   },
   {

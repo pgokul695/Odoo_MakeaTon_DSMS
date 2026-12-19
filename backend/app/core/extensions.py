@@ -85,8 +85,9 @@ EXTENSIONS: dict[str, ExtensionDefinition] = {
         id="accounting_advanced",
         name="Advanced Accounting",
         description="GST ledgers, credit notes, instructor payroll exports, and reconciliations.",
-        status="planned",
+        status="available",
         capabilities=("finance.ledgers",),
+        permissions=("accounting.read", "accounting.manage"),
     ),
     "payroll": ExtensionDefinition(
         id="payroll",

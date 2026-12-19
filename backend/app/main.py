@@ -20,6 +20,7 @@ from app.core.security import correlation, require
 from app.db.models import DocumentProcessingJob, ScheduleRecoveryCase
 from app.db.session import DB, engine
 from app.modules import (
+    accounting,
     analytics,
     auth,
     availability,
@@ -74,6 +75,7 @@ for router in [
     scheduling_prep.router,
     simulators.router,
     payroll.router,
+    accounting.router,
     finance.router,
     compensation.router,
     learning.router,
