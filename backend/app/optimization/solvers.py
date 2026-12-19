@@ -1,6 +1,7 @@
 import math
 from time import perf_counter
 
+# pyrefly: ignore[missing-import]
 from ortools.constraint_solver import pywrapcp, routing_enums_pb2
 from sqlalchemy.orm import Session
 

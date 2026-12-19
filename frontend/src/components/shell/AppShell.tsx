@@ -285,6 +285,27 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   />
                   {school.roles.join(", ")}
                 </span>
+                {school.enabled_extensions.includes("multi_branch") &&
+                  (school.branches?.length ?? 0) > 0 && (
+                    <select
+                      className="min-w-0 max-w-44 sm:max-w-52 text-xs py-1 min-h-8"
+                      aria-label="Active branch"
+                      value={workspace.workspace_preferences.selected_branch_id ?? ""}
+                      disabled={saving}
+                      onChange={(e) =>
+                        updatePrefs({
+                          selected_branch_id: e.target.value || null,
+                        }).catch(() => {})
+                      }
+                    >
+                      <option value="">All branches</option>
+                      {school.branches!.map((b) => (
+                        <option key={b.id} value={b.id}>
+                          {b.name}
+                        </option>
+                      ))}
+                    </select>
+                  )}
               </div>
             )}
           </div>

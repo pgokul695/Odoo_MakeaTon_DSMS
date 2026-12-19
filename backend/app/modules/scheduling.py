@@ -1139,13 +1139,18 @@ def list_lessons_paged(
     sort_dir: Literal["asc", "desc"] = Query("desc"),
     page: int = Query(1, ge=1),
     page_size: int = Query(25, ge=1, le=100),
+    branch_id: UUID | None = Query(None),
 ):
+    from app.modules.branches import resolve_branch_filter
+
     r = roles(db, m)
     stmt = select(ScheduledLesson).filter_by(school_id=m.school_id)
     hide_private = False
 
     if r & {"owner", "admin", "office"}:
-        pass
+        branch_ids = resolve_branch_filter(db, m, branch_id)
+        if branch_ids is not None:
+            stmt = stmt.filter(ScheduledLesson.branch_id.in_(branch_ids))
     elif "instructor" in r:
         stmt = stmt.filter(ScheduledLesson.instructor_id == m.id)
     elif "student" in r:

@@ -83,6 +83,7 @@ class Profile(Tenant):
 
 class Instructor(Profile, Base):
     __tablename__ = "instructors"
+    branch_id: Mapped[UUID | None]
     phone: Mapped[str | None]
     engagement_status: Mapped[str] = col(default="active", server_default="active")
     vehicle_categories: Mapped[list] = col(JSON, default=list)
@@ -250,6 +251,7 @@ class Preference(Base):
 class WorkspacePreference(Tenant, Base):
     __tablename__ = "workspace_preferences"
     member_id: Mapped[UUID]
+    selected_branch_id: Mapped[UUID | None]
     pinned_actions: Mapped[list | None] = col(JSON, default=None)
     widget_order: Mapped[list | None] = col(JSON, default=None)
     hidden_widgets: Mapped[list] = col(JSON, default=list)
@@ -330,6 +332,7 @@ class Course(Tenant, Base):
 
 class Enquiry(Tenant, Base):
     __tablename__ = "enquiries"
+    branch_id: Mapped[UUID | None]
     enquiry_code: Mapped[str]
     name: Mapped[str]
     phone: Mapped[str | None]
@@ -442,6 +445,7 @@ class TrialRequest(Tenant, Base):
 
 class Enrollment(Tenant, Base):
     __tablename__ = "enrollments"
+    branch_id: Mapped[UUID | None]
     enrollment_code: Mapped[str]
     learner_id: Mapped[UUID]
     enquiry_id: Mapped[UUID | None]
@@ -753,6 +757,7 @@ class InstructorAvailabilityException(Tenant, Base):
 
 class Vehicle(Tenant, Base):
     __tablename__ = "vehicles"
+    branch_id: Mapped[UUID | None]
     fleet_code: Mapped[str]
     registration_number: Mapped[str]
     manufacturer: Mapped[str]
@@ -976,6 +981,7 @@ class InventoryMovement(Tenant, Base):
 
 class VehicleExpense(Tenant, Base):
     __tablename__ = "vehicle_expenses"
+    branch_id: Mapped[UUID | None]
     vehicle_id: Mapped[UUID]
     category: Mapped[str]
     amount_paise: Mapped[int]
@@ -1068,6 +1074,7 @@ class TravelMatrixCache(Base):
 
 class ScheduledLesson(Tenant, Base):
     __tablename__ = "scheduled_lessons"
+    branch_id: Mapped[UUID | None]
     lesson_code: Mapped[str]
     activity_type: Mapped[str]
     booking_source: Mapped[str] = col(default="office", server_default="office")
@@ -1281,6 +1288,7 @@ class SchoolBillingConfig(Tenant, Base):
 
 class Invoice(Tenant, Base):
     __tablename__ = "invoices"
+    branch_id: Mapped[UUID | None]
     invoice_number: Mapped[str]
     learner_id: Mapped[UUID]
     enrollment_id: Mapped[UUID | None]
@@ -1367,6 +1375,7 @@ class PaymentAttempt(Tenant, Base):
 
 class Payment(Tenant, Base):
     __tablename__ = "payments"
+    branch_id: Mapped[UUID | None]
     receipt_number: Mapped[str]
     learner_id: Mapped[UUID]
     invoice_id: Mapped[UUID | None]
@@ -2000,6 +2009,7 @@ class LearnerFeedback(Tenant, Base):
 
 class InterestForm(Tenant, Base):
     __tablename__ = "interest_forms"
+    branch_id: Mapped[UUID | None]
     slug: Mapped[str]
     title: Mapped[str]
     introduction: Mapped[str | None]
@@ -2090,4 +2100,241 @@ class EmailDelivery(Base):
         CheckConstraint(
             "status in ('QUEUED','SUBMITTED','SENT','DELIVERED','FAILED','BOUNCED','DELAYED','SKIPPED')"
         ),
+    )
+
+
+class SimulatorBay(Tenant, Base):
+    __tablename__ = "simulator_bays"
+    branch_id: Mapped[UUID | None]
+    code: Mapped[str]
+    name: Mapped[str]
+    vehicle_category: Mapped[str] = col(default="car", server_default="car")
+    status: Mapped[str] = col(default="ACTIVE", server_default="ACTIVE")
+    notes: Mapped[str | None]
+    __table_args__ = (
+        UniqueConstraint("school_id", "id"),
+        UniqueConstraint("school_id", "code"),
+        CheckConstraint("status in ('ACTIVE','MAINTENANCE','INACTIVE')"),
+    )
+
+
+class SimulatorSession(Tenant, Base):
+    __tablename__ = "simulator_sessions"
+    bay_id: Mapped[UUID]
+    learner_id: Mapped[UUID]
+    enrollment_id: Mapped[UUID | None]
+    instructor_id: Mapped[UUID | None]
+    scheduled_start: Mapped[datetime]
+    scheduled_end: Mapped[datetime]
+    status: Mapped[str] = col(default="SCHEDULED", server_default="SCHEDULED")
+    competency_score: Mapped[int | None]
+    notes: Mapped[str | None]
+    __table_args__ = (
+        CheckConstraint("status in ('SCHEDULED','COMPLETED','CANCELLED','NO_SHOW')"),
+        CheckConstraint("scheduled_end > scheduled_start"),
+        ForeignKeyConstraint(
+            ["school_id", "bay_id"], ["simulator_bays.school_id", "simulator_bays.id"]
+        ),
+        ForeignKeyConstraint(
+            ["school_id", "learner_id"], ["learners.school_id", "learners.member_id"]
+        ),
+        ForeignKeyConstraint(
+            ["school_id", "enrollment_id"], ["enrollments.school_id", "enrollments.id"]
+        ),
+        ForeignKeyConstraint(
+            ["school_id", "instructor_id"],
+            ["instructors.school_id", "instructors.member_id"],
+        ),
+    )
+
+
+class StaffPayrollProfile(Tenant, Base):
+    __tablename__ = "staff_payroll_profiles"
+    member_id: Mapped[UUID]
+    branch_id: Mapped[UUID | None]
+    employment_type: Mapped[str] = col(default="full_time", server_default="full_time")
+    compensation_mode: Mapped[str] = col(default="fixed", server_default="fixed")
+    base_salary_paise: Mapped[int] = col(default=0, server_default="0")
+    hourly_rate_paise: Mapped[int] = col(default=0, server_default="0")
+    per_lesson_bonus_paise: Mapped[int] = col(default=0, server_default="0")
+    effective_from: Mapped[date | None] = col(Date, default=None)
+    active: Mapped[bool] = col(default=True, server_default="true")
+    __table_args__ = (
+        UniqueConstraint("school_id", "member_id"),
+        member_fk("member_id"),
+        CheckConstraint("base_salary_paise >= 0"),
+        CheckConstraint("hourly_rate_paise >= 0"),
+        CheckConstraint("compensation_mode in ('fixed','hourly','per_lesson','hybrid')"),
+    )
+
+
+class PayrollRun(Tenant, Base):
+    __tablename__ = "payroll_runs"
+    period_start: Mapped[date] = col(Date)
+    period_end: Mapped[date] = col(Date)
+    status: Mapped[str] = col(default="DRAFT", server_default="DRAFT")
+    total_gross_paise: Mapped[int] = col(default=0, server_default="0")
+    created_by_member_id: Mapped[UUID]
+    approved_by_member_id: Mapped[UUID | None]
+    approved_at: Mapped[datetime | None]
+    payment_reference: Mapped[str | None]
+    payment_method: Mapped[str | None]
+    paid_by_member_id: Mapped[UUID | None]
+    paid_at: Mapped[datetime | None]
+    __table_args__ = (
+        UniqueConstraint("school_id", "id"),
+        UniqueConstraint("school_id", "period_start", "period_end"),
+        CheckConstraint("status in ('DRAFT','REVIEW','APPROVED','PAID')"),
+        member_fk("created_by_member_id"),
+        member_fk("approved_by_member_id"),
+        member_fk("paid_by_member_id"),
+    )
+
+
+class PayrollLineItem(Tenant, Base):
+    __tablename__ = "payroll_line_items"
+    run_id: Mapped[UUID]
+    member_id: Mapped[UUID]
+    branch_id: Mapped[UUID | None]
+    attendance_days: Mapped[int] = col(default=0, server_default="0")
+    teaching_hours: Mapped[float] = col(default=0.0, server_default="0")
+    completed_lessons_count: Mapped[int] = col(default=0, server_default="0")
+    base_paise: Mapped[int] = col(default=0, server_default="0")
+    hourly_earnings_paise: Mapped[int] = col(default=0, server_default="0")
+    lesson_earnings_paise: Mapped[int] = col(default=0, server_default="0")
+    adjustment_paise: Mapped[int] = col(default=0, server_default="0")
+    adjustment_reason: Mapped[str | None]
+    deductions_paise: Mapped[int] = col(default=0, server_default="0")
+    net_paise: Mapped[int] = col(default=0, server_default="0")
+    payslip_number: Mapped[str | None]
+    status: Mapped[str] = col(default="PENDING", server_default="PENDING")
+    __table_args__ = (
+        UniqueConstraint("school_id", "run_id", "member_id"),
+        ForeignKeyConstraint(
+            ["school_id", "run_id"], ["payroll_runs.school_id", "payroll_runs.id"]
+        ),
+        member_fk("member_id"),
+    )
+
+
+class ChartAccount(Tenant, Base):
+    __tablename__ = "chart_accounts"
+    code: Mapped[str]
+    name: Mapped[str]
+    account_type: Mapped[str]
+    normal_balance: Mapped[str]
+    is_system: Mapped[bool] = col(default=False, server_default="false")
+    active: Mapped[bool] = col(default=True, server_default="true")
+    description: Mapped[str | None]
+    __table_args__ = (
+        UniqueConstraint("school_id", "id"),
+        UniqueConstraint("school_id", "code"),
+        CheckConstraint(
+            "account_type in ('ASSET','LIABILITY','EQUITY','REVENUE','EXPENSE')"
+        ),
+        CheckConstraint("normal_balance in ('DEBIT','CREDIT')"),
+    )
+
+
+class JournalEntry(Tenant, Base):
+    __tablename__ = "journal_entries"
+    entry_number: Mapped[str]
+    entry_date: Mapped[date] = col(Date)
+    branch_id: Mapped[UUID | None]
+    source_type: Mapped[str] = col(default="MANUAL", server_default="MANUAL")
+    source_id: Mapped[UUID | None]
+    description: Mapped[str]
+    status: Mapped[str] = col(default="POSTED", server_default="POSTED")
+    reversed_entry_id: Mapped[UUID | None]
+    created_by_member_id: Mapped[UUID]
+    __table_args__ = (
+        UniqueConstraint("school_id", "id"),
+        UniqueConstraint("school_id", "entry_number"),
+        CheckConstraint("status in ('POSTED','REVERSED')"),
+        member_fk("created_by_member_id"),
+    )
+
+
+class JournalLine(Tenant, Base):
+    __tablename__ = "journal_lines"
+    entry_id: Mapped[UUID]
+    account_id: Mapped[UUID]
+    branch_id: Mapped[UUID | None]
+    debit_paise: Mapped[int] = col(default=0, server_default="0")
+    credit_paise: Mapped[int] = col(default=0, server_default="0")
+    memo: Mapped[str | None]
+    __table_args__ = (
+        CheckConstraint("debit_paise >= 0 and credit_paise >= 0"),
+        CheckConstraint("(debit_paise = 0) != (credit_paise = 0)"),
+        ForeignKeyConstraint(
+            ["school_id", "entry_id"],
+            ["journal_entries.school_id", "journal_entries.id"],
+        ),
+        ForeignKeyConstraint(
+            ["school_id", "account_id"],
+            ["chart_accounts.school_id", "chart_accounts.id"],
+        ),
+    )
+
+
+class Branch(Tenant, Base):
+    __tablename__ = "branches"
+    code: Mapped[str]
+    name: Mapped[str]
+    is_primary: Mapped[bool] = col(default=False, server_default="false")
+    address: Mapped[str | None]
+    lat: Mapped[float | None]
+    lon: Mapped[float | None]
+    phone: Mapped[str | None]
+    email: Mapped[str | None]
+    operating_hours: Mapped[dict] = col(JSON, default=dict)
+    service_areas: Mapped[list] = col(JSON, default=list)
+    available_categories: Mapped[list] = col(
+        JSON, default=lambda: ["car", "two_wheeler"]
+    )
+    manager_member_id: Mapped[UUID | None]
+    active: Mapped[bool] = col(default=True, server_default="true")
+    __table_args__ = (
+        UniqueConstraint("school_id", "id"),
+        UniqueConstraint("school_id", "code"),
+        member_fk("manager_member_id"),
+    )
+
+
+class BranchMembership(Tenant, Base):
+    __tablename__ = "branch_memberships"
+    branch_id: Mapped[UUID]
+    member_id: Mapped[UUID]
+    is_primary: Mapped[bool] = col(default=False, server_default="false")
+    branch_role: Mapped[str] = col(default="office", server_default="office")
+    active: Mapped[bool] = col(default=True, server_default="true")
+    __table_args__ = (
+        UniqueConstraint("school_id", "branch_id", "member_id"),
+        ForeignKeyConstraint(
+            ["school_id", "branch_id"], ["branches.school_id", "branches.id"]
+        ),
+        member_fk("member_id"),
+    )
+
+
+class VehicleBranchTransfer(Tenant, Base):
+    __tablename__ = "vehicle_branch_transfers"
+    vehicle_id: Mapped[UUID]
+    from_branch_id: Mapped[UUID | None]
+    to_branch_id: Mapped[UUID]
+    transferred_by_member_id: Mapped[UUID]
+    odometer_km: Mapped[int | None]
+    status: Mapped[str] = col(default="COMPLETED", server_default="COMPLETED")
+    notes: Mapped[str | None]
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["school_id", "vehicle_id"], ["vehicles.school_id", "vehicles.id"]
+        ),
+        ForeignKeyConstraint(
+            ["school_id", "from_branch_id"], ["branches.school_id", "branches.id"]
+        ),
+        ForeignKeyConstraint(
+            ["school_id", "to_branch_id"], ["branches.school_id", "branches.id"]
+        ),
+        member_fk("transferred_by_member_id"),
     )

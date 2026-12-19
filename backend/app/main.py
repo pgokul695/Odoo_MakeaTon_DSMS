@@ -20,9 +20,11 @@ from app.core.security import correlation, require
 from app.db.models import DocumentProcessingJob, ScheduleRecoveryCase
 from app.db.session import DB, engine
 from app.modules import (
+    accounting,
     analytics,
     auth,
     availability,
+    branches,
     compensation,
     courses,
     crm,
@@ -36,6 +38,7 @@ from app.modules import (
     learning,
     licences,
     notifications,
+    payroll,
     recovery,
     referrals,
     reports_bi,
@@ -44,6 +47,7 @@ from app.modules import (
     scheduling_prep,
     schools,
     search,
+    simulators,
     transport,
     workspace,
 )
@@ -52,6 +56,7 @@ app = FastAPI(title=settings.app_name)
 for router in [
     auth.router,
     schools.router,
+    branches.router,
     workspace.router,
     search.router,
     notifications.router,
@@ -70,6 +75,9 @@ for router in [
     scheduling.router,
     recovery.router,
     scheduling_prep.router,
+    simulators.router,
+    payroll.router,
+    accounting.router,
     finance.router,
     compensation.router,
     learning.router,
