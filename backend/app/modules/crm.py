@@ -16,7 +16,12 @@ from app.core.contact_validation import (
 )
 from app.core.pagination import paginate_scalars, resolve_sort
 from app.core.permissions import Actor, Member, member, roles
-from app.core.preferences import InstructorPreference, normalize_instructor_preference
+from app.core.preferences import (
+    InstructorPreference,
+    is_learner_eligible_for_woman_preference,
+    normalize_gender,
+    validate_preference_eligibility,
+)
 from app.core.security import audit, now, require
 from app.db.models import (
     Course,
@@ -171,6 +176,7 @@ class EnquiryCreate(BaseModel):
     pickup_required: bool = False
     pickup_address: str | None = Field(None, max_length=300)
     preferred_instructor_id: UUID | None = None
+    gender: str | None = Field(None, max_length=32)
     instructor_preference: InstructorPreference | None = None
     assigned_member_id: UUID | None = None
     referral_code: str | None = Field(None, max_length=32)
@@ -193,6 +199,7 @@ class EnquiryUpdate(BaseModel):
     pickup_required: bool | None = None
     pickup_address: str | None = Field(None, max_length=300)
     preferred_instructor_id: UUID | None = None
+    gender: str | None = Field(None, max_length=32)
     instructor_preference: InstructorPreference | None = None
     assigned_member_id: UUID | None = None
     status: Literal[
@@ -411,6 +418,12 @@ def create_enquiry(data: EnquiryCreate, db: DB, m: Member, actor: Actor):
                 "A meaningful reason (at least 5 characters) is required for a duplicate exception",
             )
 
+    try:
+        enq_gender = normalize_gender(data.gender)
+    except ValueError as exc:
+        require(False, 422, str(exc))
+    enq_pref = validate_preference_eligibility(enq_gender, data.instructor_preference)
+
     code = f"ENQ-{token_hex(3).upper()}"
     enq = Enquiry(
         school_id=m.school_id,
@@ -428,7 +441,8 @@ def create_enquiry(data: EnquiryCreate, db: DB, m: Member, actor: Actor):
         pickup_required=data.pickup_required,
         pickup_address=data.pickup_address,
         preferred_instructor_id=data.preferred_instructor_id,
-        instructor_preference=normalize_instructor_preference(data.instructor_preference) or "no_preference",
+        gender=enq_gender,
+        instructor_preference=enq_pref,
         assigned_member_id=assignee,
         referral_code_id=ref_id,
         next_followup_at=data.next_followup_at,
@@ -525,6 +539,8 @@ def get_enquiry(enquiry_id: UUID, db: DB, m: Member):
         "course_id": str(enq.course_id) if enq.course_id else None,
         "learner_licence_status": enq.learner_licence_status,
         "preferred_timings": enq.preferred_timings,
+        "gender": enq.gender,
+        "preference_eligible": is_learner_eligible_for_woman_preference(enq.gender),
         "instructor_preference": enq.instructor_preference,
         "pickup_required": enq.pickup_required,
         "pickup_address": enq.pickup_address,

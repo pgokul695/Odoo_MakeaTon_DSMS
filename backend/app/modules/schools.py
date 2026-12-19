@@ -27,8 +27,10 @@ from app.core.security import audit, hasher, lock, now, require
 from app.core.preferences import (
     InstructorPreference,
     instructor_matches_preference,
+    is_learner_eligible_for_woman_preference,
     normalize_gender,
     normalize_instructor_preference,
+    validate_preference_eligibility,
 )
 from app.db.models import (
     Audit,
@@ -153,6 +155,7 @@ class LearnerCreateInput(BaseModel):
     vehicle_interest: str | None = Field(None, max_length=80)
     pickup_required: bool = False
     pickup_address: str | None = Field(None, max_length=300)
+    gender: str = Field("not_specified", max_length=32)
     instructor_preference: InstructorPreference = "no_preference"
     default_region: str = Field("IN", min_length=2, max_length=4)
     send_invitation: bool = False
@@ -176,6 +179,11 @@ def create_learner_profile(
     phone_e164 = validate_and_normalize_phone(
         data.phone, default_region=data.default_region, field="phone"
     )
+    try:
+        gender_norm = normalize_gender(data.gender)
+    except ValueError as exc:
+        raise_field_error("gender", "INVALID_GENDER", str(exc))
+    pref_norm = validate_preference_eligibility(gender_norm, data.instructor_preference)
     if not email_norm and not phone_e164:
         raise_field_error(
             "phone",
@@ -264,7 +272,8 @@ def create_learner_profile(
         vehicle_interest=data.vehicle_interest,
         pickup_required=data.pickup_required,
         pickup_address=data.pickup_address.strip() if data.pickup_address else None,
-        instructor_preference=data.instructor_preference,
+        gender=gender_norm,
+        instructor_preference=pref_norm,
         notes=data.notes.strip() if data.notes else None,
     )
     db.add(lr_obj)
@@ -310,6 +319,8 @@ def create_learner_profile(
         "learner_code": lr_code,
         "email": email_norm,
         "phone": phone_e164,
+        "gender": lr_obj.gender,
+        "preference_eligible": is_learner_eligible_for_woman_preference(lr_obj.gender),
         "instructor_preference": lr_obj.instructor_preference,
         "invited": invited,
     }
@@ -353,7 +364,10 @@ def list_learners(db: DB, m: Member):
             "instructor_id": str(learner_row.instructor_id)
             if learner_row.instructor_id
             else None,
+            "gender": learner_row.gender,
+            "preference_eligible": is_learner_eligible_for_woman_preference(learner_row.gender),
             "instructor_preference": learner_row.instructor_preference,
+            "preference_review_required": learner_row.preference_review_required,
             "can_edit": learner_row.member_id == m.id or bool(r & {"owner", "admin"}),
         }
         for learner_row, _, user_row in rows
@@ -499,7 +513,10 @@ def list_learners_paged(
                 "training_category": lr.vehicle_interest,
                 "instructor_id": str(lr.instructor_id) if lr.instructor_id else None,
                 "instructor_name": inst_names.get(lr.instructor_id) if lr.instructor_id else None,
+                "gender": lr.gender,
+                "preference_eligible": is_learner_eligible_for_woman_preference(lr.gender),
                 "instructor_preference": lr.instructor_preference,
+                "preference_review_required": lr.preference_review_required,
                 "completed_lessons": lesson_counts.get(lr.member_id, 0),
                 "enrollment_status": enr.status if enr else "NONE",
                 "outstanding_paise": due,
@@ -1028,7 +1045,10 @@ def read(mid: UUID, db: DB, m: Member):
         "driving_licence_status": p.driving_licence_status,
         "pickup_required": p.pickup_required,
         "pickup_address": p.pickup_address,
+        "gender": p.gender,
+        "preference_eligible": is_learner_eligible_for_woman_preference(p.gender),
         "instructor_preference": p.instructor_preference,
+        "preference_review_required": p.preference_review_required,
         "instructor_id": str(p.instructor_id) if p.instructor_id else None,
         "notes": p.notes if (r & {"owner", "admin", "office", "instructor"}) else None,
         "can_edit": mid == m.id or bool(r & {"owner", "admin", "office"}),
@@ -1060,7 +1080,9 @@ class LearnerProfileUpdate(BaseModel):
     driving_licence_status: Literal["none", "applied", "active", "expired"] | None = None
     pickup_required: bool | None = None
     pickup_address: str | None = Field(None, max_length=300)
+    gender: str | None = Field(None, max_length=32)
     instructor_preference: InstructorPreference | None = None
+    resolve_preference_review: bool = False
     instructor_id: UUID | None = None
     notes: str | None = Field(None, max_length=1000)
 
@@ -1088,7 +1110,8 @@ def update_learner_profile(
     if not can_edit_full:
         require(
             is_linked_parent
-            and data.model_fields_set <= {"instructor_preference"},
+            and data.model_fields_set
+            <= {"gender", "instructor_preference", "resolve_preference_review"},
             403,
             "Cannot modify this learner profile",
         )
@@ -1106,15 +1129,31 @@ def update_learner_profile(
         require(privileged, 403, "Only staff can edit internal learner notes")
         p.notes = data.notes
 
+    if "gender" in data.model_fields_set:
+        try:
+            p.gender = normalize_gender(data.gender)
+        except ValueError as exc:
+            raise_field_error("gender", "INVALID_GENDER", str(exc))
+
     pref_changed = False
     if "instructor_preference" in data.model_fields_set:
-        try:
-            new_pref = normalize_instructor_preference(data.instructor_preference)
-        except ValueError as exc:
-            require(False, 422, str(exc))
+        new_pref = validate_preference_eligibility(p.gender, data.instructor_preference)
         if new_pref != p.instructor_preference:
-            p.instructor_preference = new_pref or "no_preference"
+            p.instructor_preference = new_pref
             pref_changed = True
+        p.preference_review_required = False
+    elif (
+        p.instructor_preference in ("prefer_woman", "woman_only")
+        and not is_learner_eligible_for_woman_preference(p.gender)
+    ):
+        if data.resolve_preference_review:
+            p.instructor_preference = "no_preference"
+            p.preference_review_required = False
+            pref_changed = True
+            audit(db, "learner.preference_review_resolved", p, actor, m.school_id)
+        else:
+            p.preference_review_required = True
+            audit(db, "learner.preference_review_flagged", p, actor, m.school_id)
 
     for field in (
         "display_name",
@@ -1314,6 +1353,7 @@ class InstructorProfileUpdate(BaseModel):
         "male",
         "prefer_not_to_say",
     ] | None = None
+    accommodation_participating: bool | None = None
     working_days: list[str] | None = Field(None, max_length=7)
     preferred_shifts: list[str] | None = Field(None, max_length=5)
     service_areas: list[str] | None = Field(None, max_length=20)
@@ -1355,6 +1395,7 @@ def get_instructor_detail(mid: UUID, db: DB, m: Member):
         "active": mem.active,
         "engagement_status": inst.engagement_status,
         "gender": inst.gender or "not_specified",
+        "accommodation_participating": inst.accommodation_participating,
         "vehicle_categories": inst.vehicle_categories or [],
         "working_days": inst.working_days or [],
         "preferred_shifts": inst.preferred_shifts or [],

@@ -14,7 +14,10 @@ import {
 import { SearchableSelect } from "../../../../components/ui/SearchableSelect";
 import { PhoneInput } from "../../../../components/ui/PhoneInput";
 import { LearnerSummary, api } from "../../../../lib/api";
-import { INSTRUCTOR_PREFERENCE_OPTIONS } from "../../../../lib/preferences";
+import {
+  INSTRUCTOR_GENDER_OPTIONS,
+  INSTRUCTOR_PREFERENCE_OPTIONS,
+} from "../../../../lib/preferences";
 import {
   parseStructuredError,
   validateEmail,
@@ -40,6 +43,7 @@ type EnquiryPrefill = {
   vehicle_interest: string | null;
   pickup_required: boolean;
   pickup_address: string | null;
+  gender?: string | null;
   instructor_preference?: string | null;
   referral_code_id: string | null;
   campaign_name?: string | null;
@@ -70,6 +74,7 @@ export default function NewEnrollmentPage() {
   const [newName, setNewName] = useState("");
   const [newEmail, setNewEmail] = useState("");
   const [newPhone, setNewPhone] = useState("");
+  const [newGender, setNewGender] = useState("not_specified");
   const [courseId, setCourseId] = useState("");
   const [instructorPreference, setInstructorPreference] = useState("no_preference");
   const [pickupRequired, setPickupRequired] = useState(false);
@@ -109,6 +114,7 @@ export default function NewEnrollmentPage() {
           setNewPhone(enq.phone || "");
           setPickupRequired(enq.pickup_required);
           setPickupAddress(enq.pickup_address || "");
+          if (enq.gender) setNewGender(enq.gender);
           if (enq.instructor_preference) setInstructorPreference(enq.instructor_preference);
           setSignatureName(enq.name);
           if (enq.course_id) setCourseId(enq.course_id);
@@ -125,6 +131,15 @@ export default function NewEnrollmentPage() {
     () => courses.find((c) => c.id === courseId) || null,
     [courses, courseId],
   );
+
+  const selectedLearner = useMemo(
+    () => learners.find((l) => l.id === selectedLearnerId) || null,
+    [learners, selectedLearnerId],
+  );
+  const preferenceEligible =
+    learnerMode === "new"
+      ? newGender === "woman"
+      : selectedLearner?.gender === "woman";
 
   if (!school) return null;
 
@@ -171,16 +186,21 @@ export default function NewEnrollmentPage() {
                   name: newName.trim(),
                   email: newEmail.trim() || null,
                   phone: newPhone.trim() || null,
+                  gender: newGender,
                   pickup_required: pickupRequired,
                   pickup_address: pickupAddress.trim() || null,
-                  instructor_preference: instructorPreference,
+                  instructor_preference: preferenceEligible
+                    ? instructorPreference
+                    : "no_preference",
                 },
               }),
           course_id: courseId,
           enquiry_id: enquiry?.id || null,
           pickup_required: pickupRequired,
           pickup_address: pickupAddress.trim() || null,
-          instructor_preference: instructorPreference,
+          instructor_preference: preferenceEligible
+            ? instructorPreference
+            : "no_preference",
         },
       );
 
@@ -306,6 +326,22 @@ export default function NewEnrollmentPage() {
                     placeholder="learner@example.com"
                   />
                 </FormField>
+                <FormField label="Learner gender (optional)">
+                  <select
+                    value={newGender}
+                    onChange={(e) => {
+                      const g = e.target.value;
+                      setNewGender(g);
+                      if (g !== "woman") setInstructorPreference("no_preference");
+                    }}
+                  >
+                    {INSTRUCTOR_GENDER_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </FormField>
               </>
             )}
           </FormSection>
@@ -329,18 +365,23 @@ export default function NewEnrollmentPage() {
                 ))}
               </select>
             </FormField>
-            <FormField label="Instructor preference" hint="Optional preference for this enrollment.">
-              <select
-                value={instructorPreference}
-                onChange={(e) => setInstructorPreference(e.target.value)}
+            {preferenceEligible && (
+              <FormField
+                label="Instructor preference"
+                hint="Available for comfort and safety accommodation."
               >
-                {INSTRUCTOR_PREFERENCE_OPTIONS.map((opt) => (
-                  <option key={opt.value} value={opt.value}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
-            </FormField>
+                <select
+                  value={instructorPreference}
+                  onChange={(e) => setInstructorPreference(e.target.value)}
+                >
+                  {INSTRUCTOR_PREFERENCE_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </FormField>
+            )}
             <FormField label="Home pickup">
               <label className="inline-flex items-center gap-2 text-sm pt-2">
                 <input

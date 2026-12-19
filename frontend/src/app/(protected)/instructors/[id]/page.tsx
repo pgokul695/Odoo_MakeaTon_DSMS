@@ -30,6 +30,7 @@ type InstructorDetail = {
   email: string;
   engagement_status: "active" | "on_leave" | "inactive";
   gender: string;
+  accommodation_participating: boolean;
   vehicle_categories: string[];
   working_days: string[];
   preferred_shifts: string[];
@@ -87,6 +88,7 @@ export default function InstructorWorkspacePage() {
   const [phone, setPhone] = useState("");
   const [engagementStatus, setEngagementStatus] = useState("active");
   const [gender, setGender] = useState("not_specified");
+  const [accommodationParticipating, setAccommodationParticipating] = useState(true);
   const [licenceNumber, setLicenceNumber] = useState("");
   const [notes, setNotes] = useState("");
   const [vehicleCategories, setVehicleCategories] = useState<string[]>([]);
@@ -113,6 +115,7 @@ export default function InstructorWorkspacePage() {
       setPhone(detail.phone || "");
       setEngagementStatus(detail.engagement_status);
       setGender(detail.gender || "not_specified");
+      setAccommodationParticipating(detail.accommodation_participating ?? true);
       setLicenceNumber(detail.licence_number || "");
       setNotes(detail.notes || "");
       setVehicleCategories(detail.vehicle_categories || []);
@@ -176,6 +179,7 @@ export default function InstructorWorkspacePage() {
           phone: phone.trim() || null,
           engagement_status: engagementStatus,
           gender,
+          accommodation_participating: accommodationParticipating,
           vehicle_categories: vehicleCategories,
           working_days: workingDays,
           preferred_shifts: preferredShifts,
@@ -298,6 +302,22 @@ export default function InstructorWorkspacePage() {
                 ))}
               </select>
             </FormField>
+            {gender === "woman" && (
+              <FormField label="Accommodation assignments">
+                <label className="inline-flex items-center gap-2 text-xs font-normal pt-2">
+                  <input
+                    type="checkbox"
+                    checked={accommodationParticipating}
+                    onChange={(e) => {
+                      setAccommodationParticipating(e.target.checked);
+                      setDirty(true);
+                    }}
+                    disabled={!canEdit}
+                  />
+                  <span>Participate in women-instructor preference assignments</span>
+                </label>
+              </FormField>
+            )}
             <FormField label="Engagement status">
               <select
                 value={engagementStatus}

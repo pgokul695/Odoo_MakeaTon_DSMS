@@ -123,6 +123,9 @@ export type LearnerSummary = {
   name: string;
   account_name: string;
   instructor_id: string | null;
+  gender?: string;
+  preference_eligible?: boolean;
+  instructor_preference?: string;
   can_edit: boolean;
 };
 export type Member = {

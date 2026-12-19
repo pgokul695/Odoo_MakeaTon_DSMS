@@ -13,7 +13,10 @@ import {
 import { RecordWorkspace } from "../../../../components/ui/RecordWorkspace";
 import { StatusBadge } from "../../../../components/ui/StatusBadge";
 import { api } from "../../../../lib/api";
-import { INSTRUCTOR_PREFERENCE_OPTIONS } from "../../../../lib/preferences";
+import {
+  INSTRUCTOR_GENDER_OPTIONS,
+  INSTRUCTOR_PREFERENCE_OPTIONS,
+} from "../../../../lib/preferences";
 
 type LearnerProfile = {
   id: string;
@@ -29,6 +32,9 @@ type LearnerProfile = {
   driving_licence_status: string;
   pickup_required: boolean;
   pickup_address: string | null;
+  gender: string;
+  preference_eligible?: boolean;
+  preference_review_required?: boolean;
   instructor_preference: string;
   instructor_id: string | null;
   instructor_name: string | null;
@@ -72,6 +78,7 @@ export default function LearnerWorkspacePage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [genderState, setGenderState] = useState("not_specified");
   const [affectedLessons, setAffectedLessons] = useState<
     Array<{ lesson_id: string; lesson_code: string; planned_start_at: string }>
   >([]);
@@ -87,6 +94,7 @@ export default function LearnerWorkspacePage() {
     try {
       const prof = await api<LearnerProfile>(`/schools/${school.id}/learners/${id}`);
       setProfile(prof);
+      setGenderState(prof.gender || "not_specified");
       const [g, d, lsn, inv, inst] = await Promise.all([
         api<GuardianRow[]>(`/schools/${school.id}/learners/${id}/guardians`).catch(() => []),
         api<{ items: DocRow[] }>(`/schools/${school.id}/documents?learner_id=${id}`)
@@ -137,7 +145,10 @@ export default function LearnerWorkspacePage() {
     setNotice("");
     const fd = new FormData(e.currentTarget);
     const instId = String(fd.get("instructor_id") || "");
-    const pref = String(fd.get("instructor_preference") || "no_preference");
+    const pref =
+      genderState === "woman"
+        ? String(fd.get("instructor_preference") || "no_preference")
+        : "no_preference";
     try {
       const payload = profile.can_edit
         ? {
@@ -148,10 +159,11 @@ export default function LearnerWorkspacePage() {
             vehicle_interest: String(fd.get("vehicle_interest") || "") || null,
             pickup_required: fd.get("pickup_required") === "on",
             pickup_address: String(fd.get("pickup_address") || "").trim() || null,
+            gender: genderState,
             instructor_preference: pref,
             ...(profile.can_assign_instructor ? { instructor_id: instId || null } : {}),
           }
-        : { instructor_preference: pref };
+        : { gender: genderState, instructor_preference: pref };
       const res = await api<{
         ok: boolean;
         affected_future_lessons?: Array<{
@@ -278,19 +290,41 @@ export default function LearnerWorkspacePage() {
                 <option value="two_wheeler">Two-wheeler</option>
               </select>
             </FormField>
-            <FormField label="Instructor preference" hint="Does not require disclosing learner gender.">
+            <FormField label="Gender" hint="Optional self-reported identity.">
               <select
-                name="instructor_preference"
-                defaultValue={profile.instructor_preference || "no_preference"}
+                name="gender"
+                value={genderState}
+                onChange={(e) => {
+                  setGenderState(e.target.value);
+                  setDirty(true);
+                }}
                 disabled={!(profile.can_edit || profile.can_edit_preference)}
               >
-                {INSTRUCTOR_PREFERENCE_OPTIONS.map((opt) => (
+                {INSTRUCTOR_GENDER_OPTIONS.map((opt) => (
                   <option key={opt.value} value={opt.value}>
                     {opt.label}
                   </option>
                 ))}
               </select>
             </FormField>
+            {genderState === "woman" && (
+              <FormField
+                label="Instructor preference"
+                hint="Available for comfort and safety accommodation."
+              >
+                <select
+                  name="instructor_preference"
+                  defaultValue={profile.instructor_preference || "no_preference"}
+                  disabled={!(profile.can_edit || profile.can_edit_preference)}
+                >
+                  {INSTRUCTOR_PREFERENCE_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </FormField>
+            )}
             {profile.can_assign_instructor && (
               <FormField label="Assigned instructor">
                 <select name="instructor_id" defaultValue={profile.instructor_id || ""}>

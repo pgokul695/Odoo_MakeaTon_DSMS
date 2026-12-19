@@ -15,7 +15,9 @@ from app.core.permissions import Actor, Member, member, roles
 from app.core.preferences import (
     InstructorPreference,
     instructor_matches_preference,
+    is_learner_eligible_for_woman_preference,
     resolve_effective_preference,
+    validate_preference_eligibility,
 )
 from app.core.security import audit, lock, require
 from app.core.vehicle_compatibility import (
@@ -449,6 +451,13 @@ def create_lesson_booking(
         lr.instructor_preference,
         data.instructor_preference,
     )
+    if lr.preference_review_required and eff_pref in ("prefer_woman", "woman_only"):
+        require(
+            False,
+            409,
+            "Learner instructor preference requires review before creating new bookings.",
+        )
+    eff_pref = validate_preference_eligibility(lr.gender, eff_pref)
 
     # Default coordinates from learner or school if omitted
     p_lat = data.pickup_lat if data.pickup_lat is not None else (lr.latitude if lr.latitude is not None else school.latitude)
@@ -496,7 +505,9 @@ def create_lesson_booking(
             select(Instructor).filter_by(school_id=school.id, member_id=inst_id)
         )
         if assigned_inst is not None and not instructor_matches_preference(
-            assigned_inst.gender, eff_pref
+            assigned_inst.gender,
+            eff_pref,
+            accommodation_participating=assigned_inst.accommodation_participating,
         ):
             if eff_pref == "woman_only":
                 require(
@@ -748,11 +759,27 @@ def _find_compatible_pair(
     if preferred_inst_id:
         insts = [i for i in insts if i.member_id == preferred_inst_id]
     if instructor_preference == "woman_only":
-        insts = [i for i in insts if instructor_matches_preference(i.gender, "woman_only")]
+        insts = [
+            i
+            for i in insts
+            if instructor_matches_preference(
+                i.gender,
+                "woman_only",
+                accommodation_participating=i.accommodation_participating,
+            )
+        ]
     elif instructor_preference == "prefer_woman":
         insts = sorted(
             insts,
-            key=lambda i: (0 if instructor_matches_preference(i.gender, "woman_only") else 1),
+            key=lambda i: (
+                0
+                if instructor_matches_preference(
+                    i.gender,
+                    "woman_only",
+                    accommodation_participating=i.accommodation_participating,
+                )
+                else 1
+            ),
         )
 
     vehs = db.scalars(
@@ -855,22 +882,36 @@ def discover_availability(
     )
     learner_pref: str | None = None
     enr_pref: str | None = None
+    learner_gender: str | None = None
     if learner_id and _can_access_learner(db, m, learner_id):
         lr = db.scalar(select(Learner).filter_by(school_id=m.school_id, member_id=learner_id))
         if lr:
             learner_pref = lr.instructor_preference
+            learner_gender = lr.gender
             if lr.latitude is not None and lr.longitude is not None:
                 pickup_pt = GeoPoint(lr.latitude, lr.longitude)
     if enrollment_id:
         enr = db.scalar(select(Enrollment).filter_by(school_id=m.school_id, id=enrollment_id))
         if enr and _can_access_learner(db, m, enr.learner_id):
             enr_pref = enr.instructor_preference
+            if learner_gender is None:
+                enr_lr = db.scalar(
+                    select(Learner).filter_by(school_id=m.school_id, member_id=enr.learner_id)
+                )
+                if enr_lr:
+                    learner_gender = enr_lr.gender
 
-    eff_pref = (
+    requested_pref = (
         "woman_only"
         if woman_only
         else resolve_effective_preference(enr_pref, learner_pref, instructor_preference)
     )
+    if requested_pref in ("prefer_woman", "woman_only"):
+        if woman_only or instructor_preference in ("prefer_woman", "woman_only"):
+            validate_preference_eligibility(learner_gender, requested_pref)
+        elif not is_learner_eligible_for_woman_preference(learner_gender):
+            requested_pref = "no_preference"
+    eff_pref = requested_pref
 
     inst_rows = db.execute(
         select(Instructor, Membership, User)
@@ -895,17 +936,28 @@ def discover_availability(
     ).all():
         quals_map.setdefault(q.instructor_id, []).append(q.qualification_code)
 
-    inst_gender_map = {inst.member_id: inst.gender for inst, _, _ in inst_rows}
+    is_staff = bool(roles(db, m) & {"owner", "admin", "office"})
+    inst_meta_map = {
+        inst.member_id: (inst.gender, inst.accommodation_participating)
+        for inst, _, _ in inst_rows
+    }
     eligible_instructors = [
         {
             "id": str(inst.member_id),
             "name": inst.display_name or u.name,
-            "gender": inst.gender,
+            **({"gender": inst.gender} if is_staff else {}),
             "vehicle_categories": inst.vehicle_categories or [],
             "qualifications": quals_map.get(inst.member_id, []),
         }
         for inst, _, u in inst_rows
-        if (eff_pref != "woman_only" or instructor_matches_preference(inst.gender, "woman_only"))
+        if (
+            eff_pref != "woman_only"
+            or instructor_matches_preference(
+                inst.gender,
+                "woman_only",
+                accommodation_participating=inst.accommodation_participating,
+            )
+        )
     ]
 
     slots = []
@@ -951,7 +1003,11 @@ def discover_availability(
                             "vehicle_id": str(pair[1]),
                             "pickup_feasible": True,
                             "preference_satisfied": instructor_matches_preference(
-                                inst_gender_map.get(pair[0]), eff_pref
+                                (inst_meta_map.get(pair[0]) or (None, True))[0],
+                                eff_pref,
+                                accommodation_participating=(
+                                    inst_meta_map.get(pair[0]) or (None, True)
+                                )[1],
                             ),
                         }
                     )

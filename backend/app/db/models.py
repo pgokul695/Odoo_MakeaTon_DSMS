@@ -93,6 +93,9 @@ class Instructor(Profile, Base):
     )
     licence_source_type: Mapped[str | None]
     gender: Mapped[str] = col(default="not_specified", server_default="not_specified")
+    accommodation_participating: Mapped[bool] = col(
+        default=True, server_default="true"
+    )
     working_days: Mapped[list] = col(JSON, default=list)
     preferred_shifts: Mapped[list] = col(JSON, default=list)
     service_areas: Mapped[list] = col(JSON, default=list)
@@ -129,8 +132,12 @@ class Learner(Profile, Base):
     driving_licence_status: Mapped[str] = col(default="none", server_default="none")
     pickup_required: Mapped[bool] = col(default=False, server_default="false")
     pickup_address: Mapped[str | None]
+    gender: Mapped[str] = col(default="not_specified", server_default="not_specified")
     instructor_preference: Mapped[str] = col(
         default="no_preference", server_default="no_preference"
+    )
+    preference_review_required: Mapped[bool] = col(
+        default=False, server_default="false"
     )
     location_label: Mapped[str | None]
     latitude: Mapped[float | None]
@@ -337,6 +344,7 @@ class Enquiry(Tenant, Base):
     pickup_required: Mapped[bool] = col(default=False, server_default="false")
     pickup_address: Mapped[str | None]
     preferred_instructor_id: Mapped[UUID | None]
+    gender: Mapped[str] = col(default="not_specified", server_default="not_specified")
     instructor_preference: Mapped[str] = col(
         default="no_preference", server_default="no_preference"
     )

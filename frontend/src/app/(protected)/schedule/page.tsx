@@ -87,7 +87,7 @@ export default function SchedulePage() {
   const [proposals, setProposals] = useState<ProposalItem[]>([]);
   const [analytics, setAnalytics] = useState<Record<string, number> | null>(null);
 
-  const [learners, setLearners] = useState<Array<{ id: string; name: string }>>([]);
+  const [learners, setLearners] = useState<Array<{ id: string; name: string; gender?: string }>>([]);
   const [selectedLearnerId, setSelectedLearnerId] = useState<string>("");
   const [enrollments, setEnrollments] = useState<Array<{ id: string; enrollment_code: string; course_name: string; status: string }>>([]);
   const [selectedEnrollmentId, setSelectedEnrollmentId] = useState<string>("");
@@ -656,14 +656,16 @@ export default function SchedulePage() {
             </label>
           )}
           <div className="flex flex-wrap gap-3 text-xs">
-            <label className="inline-flex items-center gap-2 font-normal">
-              <input
-                type="checkbox"
-                checked={womanOnlyFilter}
-                onChange={(e) => setWomanOnlyFilter(e.target.checked)}
-              />
-              <span>Woman instructor only</span>
-            </label>
+            {learners.find((lr) => lr.id === selectedLearnerId)?.gender === "woman" && (
+              <label className="inline-flex items-center gap-2 font-normal">
+                <input
+                  type="checkbox"
+                  checked={womanOnlyFilter}
+                  onChange={(e) => setWomanOnlyFilter(e.target.checked)}
+                />
+                <span>Woman instructor only</span>
+              </label>
+            )}
             <label className="inline-flex items-center gap-2 font-normal">
               <input
                 type="checkbox"

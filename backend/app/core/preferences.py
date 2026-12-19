@@ -75,14 +75,55 @@ def resolve_effective_preference(
     return "no_preference"
 
 
-def instructor_matches_preference(gender: str | None, preference: str | None) -> bool:
+def is_learner_eligible_for_woman_preference(learner_gender: str | None) -> bool:
+    """Only learners who explicitly identify as 'woman' are eligible for the standard feature."""
+    try:
+        return normalize_gender(learner_gender) == "woman"
+    except ValueError:
+        return False
+
+
+def validate_preference_eligibility(
+    learner_gender: str | None,
+    preference: str | None,
+    *,
+    field: str = "instructor_preference",
+) -> str:
     """
-    Only instructors who explicitly identify as 'woman' satisfy 'woman_only' or 'prefer_woman'.
+    Centralized backend eligibility check.
+    Rejects 'prefer_woman' or 'woman_only' unless the learner identifies as 'woman'.
+    """
+    pref = normalize_instructor_preference(preference) or "no_preference"
+    if pref in ("prefer_woman", "woman_only") and not is_learner_eligible_for_woman_preference(
+        learner_gender
+    ):
+        from app.core.contact_validation import raise_field_error
+
+        raise_field_error(
+            field,
+            "INELIGIBLE_PREFERENCE",
+            "Women instructor preferences are available only when the learner identifies as a woman. Contact school staff for individual accommodation requests.",
+            status_code=422,
+        )
+    return pref
+
+
+def instructor_matches_preference(
+    gender: str | None,
+    preference: str | None,
+    *,
+    accommodation_participating: bool = True,
+) -> bool:
+    """
+    Only instructors who explicitly identify as 'woman' and participate in the
+    accommodation workflow satisfy 'woman_only' or 'prefer_woman'.
     Unspecified or non-woman genders never satisfy 'woman_only'.
     """
     pref = preference or "no_preference"
     if pref == "no_preference":
         return True
+    if not accommodation_participating:
+        return False
     try:
         g = normalize_gender(gender)
     except ValueError:

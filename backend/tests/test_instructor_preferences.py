@@ -87,7 +87,12 @@ def _setup_school_with_instructors(client, db):
         vehicle_categories=["manual_car", "automatic_car"],
         gender="not_specified",
     )
-    lr = Learner(school_id=sid, member_id=m_learner.id, display_name="Pref Learner")
+    lr = Learner(
+        school_id=sid,
+        member_id=m_learner.id,
+        display_name="Pref Learner",
+        gender="woman",
+    )
     db.add(lr)
     db.flush()
     guardian = Guardian(
@@ -172,12 +177,27 @@ def test_instructor_gender_learner_preference_and_scheduling(client, db):
     assert len(woman_list.json()["items"]) == 1
     assert woman_list.json()["items"][0]["gender"] == "woman"
 
-    # 2. Enquiry -> Enrollment preference propagation
+    # 2. Eligibility enforcement: non-woman enquiry cannot select woman_only
+    bad_enq = client.post(
+        f"/api/v1/schools/{sid}/enquiries",
+        json={
+            "name": "Ineligible Prospect",
+            "phone": "9876543211",
+            "gender": "man",
+            "instructor_preference": "woman_only",
+            "course_id": str(ctx["course"].id),
+        },
+    )
+    assert bad_enq.status_code == 422
+    assert bad_enq.json()["detail"]["error_code"] == "INELIGIBLE_PREFERENCE"
+
+    # Enquiry -> Enrollment preference propagation for eligible woman learner
     enq_res = client.post(
         f"/api/v1/schools/{sid}/enquiries",
         json={
             "name": "Pref Learner",
             "phone": "9876543210",
+            "gender": "woman",
             "instructor_preference": "woman_only",
             "course_id": str(ctx["course"].id),
         },

@@ -75,6 +75,7 @@ export default function EnquiriesPage() {
   });
   const [creating, setCreating] = useState(false);
   const [newEnqPhone, setNewEnqPhone] = useState("");
+  const [newEnqGender, setNewEnqGender] = useState("not_specified");
   const [dupes, setDupes] = useState<DuplicateHint | null>(null);
   const [detail, setDetail] = useState<EnquiryDetail | null>(null);
   const [courses, setCourses] = useState<CourseOpt[]>([]);
@@ -171,12 +172,17 @@ export default function EnquiriesPage() {
         source: String(fd.get("source") || "office"),
         preferred_contact: String(fd.get("preferred_contact") || "phone"),
         course_id: courseId || null,
-        instructor_preference: String(fd.get("instructor_preference") || "no_preference"),
+        gender: newEnqGender,
+        instructor_preference:
+          newEnqGender === "woman"
+            ? String(fd.get("instructor_preference") || "no_preference")
+            : "no_preference",
         referral_code: refCode || null,
         notes: String(fd.get("notes") || "") || null,
       });
       setCreating(false);
       setNewEnqPhone("");
+      setNewEnqGender("not_specified");
       setDupes(null);
       await loadList();
     } catch (err) {
@@ -509,13 +515,30 @@ export default function EnquiriesPage() {
             <input name="referral_code" placeholder="FIRSTGEAR-ISHA" />
           </label>
           <label>
-            Instructor preference
-            <select name="instructor_preference" defaultValue="no_preference">
-              <option value="no_preference">No preference</option>
-              <option value="prefer_woman">Prefer a woman instructor</option>
-              <option value="woman_only">Woman instructor only</option>
+            Learner gender (optional)
+            <select
+              name="gender"
+              value={newEnqGender}
+              onChange={(e) => setNewEnqGender(e.target.value)}
+            >
+              <option value="not_specified">Not specified</option>
+              <option value="woman">Woman</option>
+              <option value="man">Man</option>
+              <option value="non_binary">Non-binary</option>
+              <option value="another_identity">Another identity</option>
+              <option value="prefer_not_to_disclose">Prefer not to disclose</option>
             </select>
           </label>
+          {newEnqGender === "woman" && (
+            <label>
+              Instructor preference
+              <select name="instructor_preference" defaultValue="no_preference">
+                <option value="no_preference">No preference</option>
+                <option value="prefer_woman">Prefer a woman instructor</option>
+                <option value="woman_only">Woman instructor only</option>
+              </select>
+            </label>
+          )}
           <label>
             Notes
             <input name="notes" />

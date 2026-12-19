@@ -9,7 +9,10 @@ import { Drawer } from "../../../components/ui/Drawer";
 import { PhoneInput } from "../../../components/ui/PhoneInput";
 import { StatusBadge } from "../../../components/ui/StatusBadge";
 import { Member, api } from "../../../lib/api";
-import { INSTRUCTOR_PREFERENCE_OPTIONS } from "../../../lib/preferences";
+import {
+  INSTRUCTOR_GENDER_OPTIONS,
+  INSTRUCTOR_PREFERENCE_OPTIONS,
+} from "../../../lib/preferences";
 import { useServerTable } from "../../../lib/useServerTable";
 import {
   parseStructuredError,
@@ -99,6 +102,7 @@ export default function LearnersPage() {
   const [newName, setNewName] = useState("");
   const [newPhone, setNewPhone] = useState("");
   const [newEmail, setNewEmail] = useState("");
+  const [newGender, setNewGender] = useState("not_specified");
   const [newPref, setNewPref] = useState("no_preference");
   const [sendInvite, setSendInvite] = useState(false);
   const [createErrors, setCreateErrors] = useState<Record<string, string>>({});
@@ -306,13 +310,15 @@ export default function LearnersPage() {
         name: newName.trim(),
         phone: newPhone.trim() || null,
         email: newEmail.trim() || null,
-        instructor_preference: newPref,
+        gender: newGender,
+        instructor_preference: newGender === "woman" ? newPref : "no_preference",
         send_invitation: sendInvite,
       });
       setShowCreate(false);
       setNewName("");
       setNewPhone("");
       setNewEmail("");
+      setNewGender("not_specified");
       setNewPref("no_preference");
       setSendInvite(false);
       setCreateErrors({});
@@ -769,15 +775,34 @@ export default function LearnersPage() {
             )}
           </label>
           <label className="grid gap-1 text-sm">
-            <span>Instructor preference</span>
-            <select value={newPref} onChange={(e) => setNewPref(e.target.value)}>
-              {INSTRUCTOR_PREFERENCE_OPTIONS.map((opt) => (
+            <span>Gender (optional)</span>
+            <select
+              value={newGender}
+              onChange={(e) => {
+                const g = e.target.value;
+                setNewGender(g);
+                if (g !== "woman") setNewPref("no_preference");
+              }}
+            >
+              {INSTRUCTOR_GENDER_OPTIONS.map((opt) => (
                 <option key={opt.value} value={opt.value}>
                   {opt.label}
                 </option>
               ))}
             </select>
           </label>
+          {newGender === "woman" && (
+            <label className="grid gap-1 text-sm">
+              <span>Instructor preference</span>
+              <select value={newPref} onChange={(e) => setNewPref(e.target.value)}>
+                {INSTRUCTOR_PREFERENCE_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           <label className="inline-flex items-center gap-2 text-xs font-normal">
             <input
               type="checkbox"

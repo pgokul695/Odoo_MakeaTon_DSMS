@@ -6,7 +6,11 @@ from fastapi import APIRouter, Query
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 
-from app.core.preferences import InstructorPreference, resolve_effective_preference
+from app.core.preferences import (
+    InstructorPreference,
+    resolve_effective_preference,
+    validate_preference_eligibility,
+)
 from app.core.pagination import paginate_rows, resolve_sort
 from app.core.permissions import Actor, Member, learner, member, roles
 from app.core.security import audit, lock, now, require
@@ -415,6 +419,8 @@ def create_enrollment(data: EnrollmentCreate, db: DB, m: Member, actor: Actor):
         or (enq.preferred_instructor_id if enq else None)
         or p.instructor_id
     )
+    if enq and enq.gender != "not_specified" and p.gender == "not_specified":
+        p.gender = enq.gender
     enr_pref = (
         data.instructor_preference
         if data.instructor_preference is not None
@@ -424,6 +430,8 @@ def create_enrollment(data: EnrollmentCreate, db: DB, m: Member, actor: Actor):
             else None
         )
     )
+    if enr_pref is not None:
+        validate_preference_eligibility(p.gender, enr_pref)
     if enq and enq.instructor_preference != "no_preference" and p.instructor_preference == "no_preference":
         p.instructor_preference = enq.instructor_preference
     notes = data.notes if data.notes is not None else (enq.notes if enq else None)

@@ -153,6 +153,7 @@ def test_learner_creation_atomic_enrollment_and_duplicates(client, db):
                 "name": "Enrolled Learner",
                 "phone": "+91 98470 22334",
                 "email": "enrolled@college.ac.in",
+                "gender": "woman",
                 "instructor_preference": "prefer_woman",
             },
             "instructor_preference": "prefer_woman",

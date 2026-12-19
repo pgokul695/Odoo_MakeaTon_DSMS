@@ -159,9 +159,18 @@ export default function PublicInterestFormPage() {
 
             <div className="grid gap-4">
               {payload.form.fields.map((fld) => {
+                if (fld.key === "instructor_preference" && answers["gender"] !== "woman") {
+                  return null;
+                }
                 const val = answers[fld.key] || "";
                 const setVal = (v: string) =>
-                  setAnswers((prev) => ({ ...prev, [fld.key]: v }));
+                  setAnswers((prev) => ({
+                    ...prev,
+                    [fld.key]: v,
+                    ...(fld.key === "gender" && v !== "woman"
+                      ? { instructor_preference: "no_preference" }
+                      : {}),
+                  }));
 
                 return (
                   <label key={fld.key} className="grid gap-1.5 text-sm">
@@ -202,6 +211,19 @@ export default function PublicInterestFormPage() {
                         <option value="phone">Phone</option>
                         <option value="whatsapp">WhatsApp</option>
                         <option value="email">Email</option>
+                      </select>
+                    ) : fld.key === "gender" ? (
+                      <select
+                        required={fld.required}
+                        value={val || "not_specified"}
+                        onChange={(e) => setVal(e.target.value)}
+                      >
+                        <option value="not_specified">Not specified</option>
+                        <option value="woman">Woman</option>
+                        <option value="man">Man</option>
+                        <option value="non_binary">Non-binary</option>
+                        <option value="another_identity">Another identity</option>
+                        <option value="prefer_not_to_disclose">Prefer not to disclose</option>
                       </select>
                     ) : fld.key === "instructor_preference" ? (
                       <select
