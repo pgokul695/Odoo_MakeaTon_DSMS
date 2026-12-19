@@ -1,0 +1,121 @@
+@import "tailwindcss";
+body {
+  color: #142d30;
+  font-family: Arial, sans-serif;
+  overflow-wrap: anywhere;
+}
+.hero {
+  background: #103930;
+}
+@media (min-width: 768px) {
+  .hero {
+    background: #103930 url(/route.svg) no-repeat center bottom;
+    background-size: 100% min(51vh, 39vw);
+  }
+}
+@media (max-width: 767px) {
+  main:has(.hero) {
+    grid-template-rows: auto 1fr;
+  }
+}
+h2 {
+  font-size: 2rem;
+  line-height: 1.2;
+  font-weight: 700;
+  letter-spacing: -0.04em;
+}
+h3 {
+  font-weight: bold;
+  font-size: 1.15rem;
+}
+button,
+a,
+select {
+  cursor: pointer;
+}
+button:disabled {
+  opacity: 0.65;
+}
+a,
+.action {
+  color: #006553;
+  font-weight: 600;
+}
+a:hover,
+.action:hover {
+  text-decoration: underline;
+}
+label,
+.action {
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+input:not([type="checkbox"]),
+select {
+  background: white;
+  border: 1px solid #bccacb;
+  border-radius: 9px;
+  padding: 11px;
+  font-weight: 400;
+  font-size: 1rem;
+  line-height: 1.4;
+  max-width: 100%;
+}
+label input:not([type="checkbox"]),
+label select {
+  display: block;
+  margin-top: 6px;
+  width: 100%;
+}
+:focus-visible {
+  outline: 3px solid #35aa91;
+  outline-offset: 2px;
+}
+.btn {
+  background: #006553;
+  color: white;
+  font-weight: 600;
+  padding: 13px 21px;
+  border-radius: 9px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+}
+.btn:hover {
+  background: #10483e;
+}
+[role="alert"] {
+  color: #9b2c26;
+  background: #fff1ee;
+  padding: 12px;
+  border-radius: 8px;
+}
+.panel {
+  background: white;
+  border: 1px solid #dde5e8;
+  border-radius: 14px;
+  padding: 1.3rem;
+}
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+  border-top: 1px solid #e1e8eb;
+  padding: 16px 0;
+  margin-top: 10px;
+}
+.badge {
+  background: #def5e9;
+  color: #125942;
+  border-radius: 20px;
+  font-size: 0.82rem;
+  padding: 6px 12px;
+  text-transform: capitalize;
+  font-weight: bold;
+}
+.off {
+  background: #edf0f4;
+  color: #475569;
+}

@@ -1,0 +1,21 @@
+# Database contract
+
+Revision b28105241888 creates nine PostgreSQL tables. SQLAlchemy generates UUID primary keys and PostgreSQL supplies creation timestamps. The application session uses UTC and timestamptz. School timezones are IANA names. Future amounts use integer paise.
+
+| Table | Keys and purpose |
+| --- | --- |
+| users | Unique lowercase email, name, optional phone, Argon2id hash, verified and active flags, session version, updated and last_login |
+| schools | Unique slug, name, timezone, registration switch defaulting off |
+| memberships | Unique school/user pair and school/id key, independent active flag |
+| roles | Unique school/member/role triple with six allowed values |
+| instructors | One profile per school/member, optional display name |
+| learners | One profile per school/member, optional display name and assigned instructor membership |
+| guardian_links | Unique school/parent/learner membership triple, active flag, no self-link |
+| tokens | Unique SHA-256 digest of 32 random bytes encoded as URL-safe text, purpose, email, expiry, consumed timestamp and revocation flag. Reset and verification point at users. Invitations include school, inviter membership and constrained intended role. |
+| audit_log | Append-only application events with actor user, school, event, target type and UUID, request UUID, timestamp and non-sensitive JSON details |
+
+School/member composite references prevent mismatched profiles, assignments, guardian links and invitations. API learner and parent path IDs refer to membership IDs. Profile records survive role changes. Permission checks read current roles and active links. Global user lookups serve authentication and membership joins. The authenticated user's own membership list is the school picker. A mailbox token resolves its own context by digest rather than accepting a caller-selected school.
+
+PostgreSQL transaction advisory locks serialize issuance and consumption by recipient. Redemption also locks the token row and checks purpose, expiry, revocation and consumption. Replacing a link invalidates the prior outstanding link. A reset commits password, session version, token invalidation and audit together. Email submission follows commit to keep database locks away from network I/O. A crash can leave email.pending without a final event. Investigate before resending.
+
+Audit is append-only in application code. Database owners retain administrative access. There is no database row-level security policy. Every new school query must enforce scope and every new relationship must have a negative isolation test.

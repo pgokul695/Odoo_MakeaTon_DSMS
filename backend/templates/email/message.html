@@ -1,0 +1,7 @@
+<!doctype html><html lang="en"><head><meta name="viewport" content="width=device-width, initial-scale=1"></head>
+<body style="background:#eef3f6;color:#152638;font:16px/1.6 Arial;padding:5%">
+<div style="max-width:520px;margin:auto;background:white;padding:6%;border-top:5px solid #007360">
+<strong>{{ app }}</strong><h1 style="font-size:24px">{{ title }}</h1>
+<p>{{ body }}</p><a href="{{ url }}" style="display:inline-block;background:#007360;color:white;padding:12px 20px;border-radius:8px">{{ label }}</a>
+{% if expires %}<p>This private link expires {{ expires.strftime('%d %b %Y at %H:%M UTC') }}. Please do not forward it.</p>{% endif %}
+</div></body></html>

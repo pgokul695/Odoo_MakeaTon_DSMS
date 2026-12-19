@@ -1,0 +1,75 @@
+from collections import deque
+from time import monotonic
+from uuid import uuid4
+
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from sqlalchemy.exc import IntegrityError
+
+from app.core.config import settings
+from app.core.security import correlation
+from app.modules import auth, schools
+
+app = FastAPI(title=settings.app_name)
+for router in [auth.router, schools.router]:
+    app.include_router(router, prefix="/api/v1")
+
+
+@app.get("/health")
+def health():
+    return {"status": "ok"}
+
+
+@app.exception_handler(RequestValidationError)
+async def validation(request, exc):
+    return JSONResponse(
+        {
+            "detail": "Invalid input",
+            "fields": [str(e["loc"][-1]) for e in exc.errors() if e["loc"]],
+        },
+        422,
+    )
+
+
+@app.exception_handler(IntegrityError)
+async def conflict(request, exc):
+    return JSONResponse({"detail": "Conflicting update"}, 409)
+
+
+attempts = deque()
+
+
+@app.middleware("http")
+async def protect(request: Request, call_next):
+    rid = uuid4()
+    correlation.set(rid)
+    if request.method not in ("GET", "HEAD", "OPTIONS"):
+        if (
+            request.headers.get("origin") != settings.frontend_url
+            or request.headers.get("x-csrf") != "1"
+        ):
+            return JSONResponse({"detail": "Invalid request origin"}, 403)
+        ip = request.client.host if request.client else "unknown"
+        now = monotonic()
+        while attempts and attempts[0][0] < now - 60:
+            attempts.popleft()
+        if sum(host == ip for _, host in attempts) >= 40:
+            return JSONResponse(
+                {"detail": "Too many requests. Retry in a minute."}, 429
+            )
+        attempts.append((now, ip))
+    response = await call_next(request)
+    response.headers["X-Request-ID"] = str(rid)
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[settings.frontend_url],
+    allow_credentials=True,
+    allow_methods=["GET", "POST", "PATCH", "PUT"],
+    allow_headers=["content-type", "x-csrf"],
+)
