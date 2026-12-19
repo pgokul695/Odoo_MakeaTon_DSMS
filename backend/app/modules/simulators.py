@@ -86,10 +86,13 @@ def list_bays(
     m: Member,
     branch_id: UUID | None = Query(None),
 ):
+    from app.modules.branches import resolve_branch_filter
+
     _require_sim_perm(db, m, "simulator.read")
     stmt = select(SimulatorBay).filter_by(school_id=m.school_id)
-    if branch_id is not None:
-        stmt = stmt.filter(SimulatorBay.branch_id == branch_id)
+    branch_ids = resolve_branch_filter(db, m, branch_id)
+    if branch_ids is not None:
+        stmt = stmt.filter(SimulatorBay.branch_id.in_(branch_ids))
     rows = db.scalars(stmt.order_by(SimulatorBay.code.asc())).all()
     return {
         "items": [
@@ -148,15 +151,26 @@ def list_sessions(
     m: Member,
     bay_id: UUID | None = Query(None),
     learner_id: UUID | None = Query(None),
+    branch_id: UUID | None = Query(None),
     status: str | None = Query(None),
     page: int = Query(1, ge=1),
     page_size: int = Query(25, ge=1, le=200),
 ):
+    from app.modules.branches import resolve_branch_filter
+
     _require_sim_perm(db, m, "simulator.read")
     stmt = select(SimulatorSession).filter(SimulatorSession.school_id == m.school_id)
     r = roles(db, m)
     if not (r & {"owner", "admin", "office", "instructor"}) and "student" in r:
         stmt = stmt.filter(SimulatorSession.learner_id == m.id)
+    else:
+        branch_ids = resolve_branch_filter(db, m, branch_id)
+        if branch_ids is not None:
+            bay_ids_subq = select(SimulatorBay.id).filter(
+                SimulatorBay.school_id == m.school_id,
+                SimulatorBay.branch_id.in_(branch_ids),
+            )
+            stmt = stmt.filter(SimulatorSession.bay_id.in_(bay_ids_subq))
     if bay_id is not None:
         stmt = stmt.filter(SimulatorSession.bay_id == bay_id)
     if learner_id is not None:
@@ -299,3 +313,56 @@ def update_session(
         sess.notes = data.notes
     audit(db, "simulator.session_updated", sess, actor, m.school_id, status=sess.status)
     return {"ok": True, "status": sess.status, "competency_score": sess.competency_score}
+
+
+@router.get("/analytics")
+def simulator_analytics(db: DB, m: Member, branch_id: UUID | None = Query(None)):
+    from app.modules.branches import resolve_branch_filter
+
+    _require_sim_perm(db, m, "simulator.read")
+    bays_stmt = select(SimulatorBay).filter_by(school_id=m.school_id)
+    branch_ids = resolve_branch_filter(db, m, branch_id)
+    if branch_ids is not None:
+        bays_stmt = bays_stmt.filter(SimulatorBay.branch_id.in_(branch_ids))
+    bays = db.scalars(bays_stmt.order_by(SimulatorBay.code.asc())).all()
+    bay_ids = [b.id for b in bays]
+    sessions = (
+        db.scalars(
+            select(SimulatorSession).filter(
+                SimulatorSession.school_id == m.school_id,
+                SimulatorSession.bay_id.in_(bay_ids),
+            )
+        ).all()
+        if bay_ids
+        else []
+    )
+    scores = [s.competency_score for s in sessions if s.competency_score is not None]
+    per_bay = []
+    for b in bays:
+        b_sess = [s for s in sessions if s.bay_id == b.id]
+        comp = sum(1 for s in b_sess if s.status == "COMPLETED")
+        sched = sum(1 for s in b_sess if s.status == "SCHEDULED")
+        canc = sum(1 for s in b_sess if s.status in ("CANCELLED", "NO_SHOW"))
+        per_bay.append(
+            {
+                "bay_id": str(b.id),
+                "code": b.code,
+                "name": b.name,
+                "status": b.status,
+                "completed_sessions": comp,
+                "scheduled_sessions": sched,
+                "cancelled_sessions": canc,
+                "total_sessions": len(b_sess),
+            }
+        )
+    return {
+        "total_bays": len(bays),
+        "active_bays": sum(1 for b in bays if b.status == "ACTIVE"),
+        "maintenance_bays": sum(1 for b in bays if b.status == "MAINTENANCE"),
+        "total_sessions": len(sessions),
+        "scheduled_sessions": sum(1 for s in sessions if s.status == "SCHEDULED"),
+        "completed_sessions": sum(1 for s in sessions if s.status == "COMPLETED"),
+        "cancelled_sessions": sum(1 for s in sessions if s.status in ("CANCELLED", "NO_SHOW")),
+        "avg_competency_score": round(sum(scores) / len(scores), 1) if scores else None,
+        "bays": per_bay,
+    }
