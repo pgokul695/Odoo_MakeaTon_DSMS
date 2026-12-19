@@ -1,9 +1,13 @@
 "use client";
+
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import { Copy, Plus } from "lucide-react";
+import { Copy, Download, Plus, QrCode, RefreshCw } from "lucide-react";
+import QRCode from "qrcode";
 import { useWorkspace } from "../../../components/WorkspaceContext";
-import { DataTable } from "../../../components/ui/DataTable";
-import { Drawer } from "../../../components/ui/Drawer";
+import { DataTable, type DataColumn } from "../../../components/ui/DataTable";
+import { Dialog } from "../../../components/ui/Dialog";
+import { FormField } from "../../../components/ui/FormLayout";
 import { StatusBadge } from "../../../components/ui/StatusBadge";
 import { api } from "../../../lib/api";
 import { useServerTable } from "../../../lib/useServerTable";
@@ -18,6 +22,7 @@ type ReferralItem = {
   attributed_enquiries: number;
   converted_enrollments: number;
   conversion_rate: number;
+  created: string;
 };
 
 type ReferralStats = {
@@ -30,57 +35,106 @@ type ReferralStats = {
 export default function ReferralsPage() {
   const { workspace } = useWorkspace();
   const school = workspace?.active_school;
+  const roles = new Set(school?.roles ?? []);
+  const isStaff = roles.has("owner") || roles.has("admin") || roles.has("office");
+
   const table = useServerTable<ReferralItem>({
     endpoint: school ? `/schools/${school.id}/referrals/paged` : null,
     schoolId: school?.id,
     defaultSortBy: "created",
     defaultSortDir: "desc",
   });
+
   const [stats, setStats] = useState<ReferralStats | null>(null);
   const [creating, setCreating] = useState(false);
+  const [mode, setMode] = useState<"auto" | "custom">("auto");
+  const [label, setLabel] = useState("");
+  const [word, setWord] = useState("");
+  const [number, setNumber] = useState("");
+  const [randomKey, setRandomKey] = useState("");
+  const [qrItem, setQrItem] = useState<ReferralItem | null>(null);
+  const [qrDataUrl, setQrDataUrl] = useState("");
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
-  const load = useCallback(async () => {
+  const loadStats = useCallback(() => {
     if (!school) return;
-    setError("");
-    table.refresh();
-    try {
-      const statsRes = await api<ReferralStats>(`/schools/${school.id}/referrals/stats`);
-      setStats(statsRes);
-    } catch (e) {
-      setError((e as Error).message);
-    }
-  }, [school, table]);
+    api<ReferralStats>(`/schools/${school.id}/referrals/stats`)
+      .then(setStats)
+      .catch((e) => setError((e as Error).message));
+  }, [school]);
+
+  const fetchPreviewKey = useCallback(
+    async (targetMode: "auto" | "custom") => {
+      if (!school) return;
+      try {
+        const res = await api<{ random_key: string }>(
+          `/schools/${school.id}/referrals/preview-key?mode=${targetMode}`,
+        );
+        setRandomKey(res.random_key);
+      } catch {
+        setRandomKey("");
+      }
+    },
+    [school],
+  );
 
   useEffect(() => {
     if (!school) return;
-    let alive = true;
-    api<ReferralStats>(`/schools/${school.id}/referrals/stats`)
-      .then((statsRes) => alive && setStats(statsRes))
-      .catch((e) => alive && setError((e as Error).message));
-    return () => {
-      alive = false;
-    };
-  }, [school]);
+    const t = setTimeout(() => loadStats(), 0);
+    return () => clearTimeout(t);
+  }, [school, loadStats]);
+
+  useEffect(() => {
+    if (!qrItem) return;
+    const url = `${window.location.origin}/r/${qrItem.code}`;
+    QRCode.toDataURL(url, { width: 260, margin: 2 })
+      .then(setQrDataUrl)
+      .catch(() => setQrDataUrl(""));
+  }, [qrItem]);
 
   if (!school) return null;
+
+  const normalizedWord = word
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 24);
+  const cleanNumber = number.replace(/\D/g, "").slice(0, 8);
+  const previewCode =
+    mode === "auto"
+      ? randomKey || "generating…"
+      : [normalizedWord || "word", randomKey || "xxxxxx", ...(cleanNumber ? [cleanNumber] : [])].join("-");
+
+  function openCreate() {
+    setMode("auto");
+    setLabel("");
+    setWord("");
+    setNumber("");
+    setError("");
+    setCreating(true);
+    void fetchPreviewKey("auto");
+  }
 
   async function createCode(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (!school) return;
     setBusy(true);
     setError("");
-    const fd = new FormData(e.currentTarget);
-    const code = String(fd.get("code") || "").trim();
     try {
       await api(`/schools/${school.id}/referrals`, {
-        label: String(fd.get("label") || ""),
-        ...(code ? { code } : {}),
+        label: label.trim(),
+        mode,
+        word: mode === "custom" ? word : null,
+        number: mode === "custom" && cleanNumber ? cleanNumber : null,
+        random_key: randomKey || null,
+        source_type: mode === "custom" ? "campaign" : undefined,
       });
       setCreating(false);
-      await load();
+      table.refresh();
+      loadStats();
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -92,12 +146,9 @@ export default function ReferralsPage() {
     if (!school) return;
     setBusy(true);
     try {
-      await api(
-        `/schools/${school.id}/referrals/${item.id}`,
-        { active: !item.active },
-        "PATCH",
-      );
-      await load();
+      await api(`/schools/${school.id}/referrals/${item.id}`, { active: !item.active }, "PATCH");
+      table.refresh();
+      loadStats();
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -105,58 +156,130 @@ export default function ReferralsPage() {
     }
   }
 
+  const columns: DataColumn<ReferralItem>[] = [
+    {
+      key: "code",
+      header: "Code",
+      sortKey: "code",
+      cell: (r) => (
+        <div>
+          <span className="font-mono font-semibold text-xs">{r.code}</span>
+          <div className="text-xs text-muted">{r.label}</div>
+        </div>
+      ),
+    },
+    { key: "owner", header: "Referrer", cell: (r) => r.owner_name },
+    {
+      key: "source",
+      header: "Source",
+      cell: (r) => r.source_type.replaceAll("_", " "),
+    },
+    {
+      key: "created",
+      header: "Created",
+      sortKey: "created",
+      cell: (r) => <span className="text-xs text-muted">{new Date(r.created).toLocaleDateString()}</span>,
+    },
+    {
+      key: "enquiries",
+      header: "Enquiries",
+      cell: (r) => (
+        <Link href="/enquiries?source=referral" className="text-xs underline hover:text-primary">
+          {r.attributed_enquiries}
+        </Link>
+      ),
+    },
+    {
+      key: "converted",
+      header: "Converted",
+      cell: (r) => (
+        <Link href="/enrollments" className="text-xs underline hover:text-primary">
+          {r.converted_enrollments} ({Math.round(r.conversion_rate * 100)}%)
+        </Link>
+      ),
+    },
+    {
+      key: "status",
+      header: "Status",
+      cell: (r) => <StatusBadge status={r.active ? "active" : "inactive"} />,
+    },
+    {
+      key: "actions",
+      header: "Actions",
+      cell: (r) => (
+        <div className="flex flex-wrap gap-1.5" onClick={(e) => e.stopPropagation()}>
+          <button
+            type="button"
+            className="btn-secondary text-xs inline-flex items-center gap-1"
+            onClick={() => {
+              const url = `${window.location.origin}/r/${r.code}`;
+              void navigator.clipboard.writeText(url);
+              setCopiedId(r.id);
+              setTimeout(() => setCopiedId(null), 1500);
+            }}
+          >
+            <Copy size={12} /> {copiedId === r.id ? "Copied" : "Copy link"}
+          </button>
+          <button type="button" className="btn-secondary text-xs" onClick={() => setQrItem(r)}>
+            <QrCode size={12} className="inline mr-1" /> QR
+          </button>
+          <button
+            type="button"
+            className="btn-secondary text-xs"
+            disabled={busy}
+            onClick={() => void toggleActive(r)}
+          >
+            {r.active ? "Disable" : "Enable"}
+          </button>
+        </div>
+      ),
+    },
+  ];
+
   return (
-    <div className="grid gap-6">
+    <div className="grid gap-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1>Referrals</h1>
-          <p className="text-sm text-muted mt-1">
-            School-scoped referral attribution and conversion tracking.
+          <h1 className="text-2xl font-bold tracking-tight">Referrals</h1>
+          <p className="text-sm text-muted mt-0.5">
+            Trackable referral links with backend-generated random identifiers.
           </p>
         </div>
-        <button
-          type="button"
-          className="btn"
-          onClick={() => setCreating(true)}
-        >
-          <Plus size={17} aria-hidden />
-          New referral code
+        <button type="button" className="btn-primary text-xs inline-flex items-center gap-1.5" onClick={openCreate}>
+          <Plus size={14} /> Create referral
         </button>
       </div>
 
-      {error && <p role="alert">{error}</p>}
+      {error && (
+        <div className="panel border-danger/40 text-danger text-sm" role="alert">
+          {error}
+        </div>
+      )}
 
       {stats && (
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-          <div className="panel">
-            <div className="font-heading text-2xl font-bold">
-              {stats.active_links}
-            </div>
-            <div className="text-xs text-muted">Active codes</div>
+          <div className="panel py-3">
+            <div className="text-xs text-muted">Active links</div>
+            <div className="text-xl font-bold">{stats.active_links}</div>
           </div>
-          <div className="panel">
-            <div className="font-heading text-2xl font-bold">
-              {stats.total_attributed_enquiries}
-            </div>
+          <div className="panel py-3">
             <div className="text-xs text-muted">Attributed enquiries</div>
+            <div className="text-xl font-bold">{stats.total_attributed_enquiries}</div>
           </div>
-          <div className="panel">
-            <div className="font-heading text-2xl font-bold text-[var(--accent-2)]">
-              {stats.converted_enquiries}
-            </div>
-            <div className="text-xs text-muted">Converted</div>
+          <div className="panel py-3">
+            <div className="text-xs text-muted">Converted enquiries</div>
+            <div className="text-xl font-bold">{stats.converted_enquiries}</div>
           </div>
-          <div className="panel">
-            <div className="font-heading text-2xl font-bold">
-              {Math.round(stats.conversion_rate * 100)}%
-            </div>
+          <div className="panel py-3">
             <div className="text-xs text-muted">Conversion rate</div>
+            <div className="text-xl font-bold">{Math.round(stats.conversion_rate * 100)}%</div>
           </div>
         </div>
       )}
 
       <DataTable
         rows={table.rows}
+        columns={columns}
         rowKey={(r) => r.id}
         total={table.total}
         page={table.page}
@@ -165,91 +288,120 @@ export default function ReferralsPage() {
         onPageSizeChange={table.setPageSize}
         search={table.searchInput}
         onSearchChange={table.setSearchInput}
-        searchPlaceholder="Search referral code, label, or owner…"
+        searchPlaceholder="Search referral code, label, or referrer..."
         sortBy={table.sortBy}
         sortDir={table.sortDir}
         onSort={table.toggleSort}
         loading={table.loading}
         error={table.error}
-        onRetry={table.refresh}
-        onRefresh={table.refresh}
-        columns={[
-          {
-            key: "code",
-            header: "Code",
-            sortKey: "code",
-            hideable: false,
-            cell: (r) => <span className="font-semibold">{r.code}</span>,
-          },
-          {
-            key: "label",
-            header: "Label",
-            sortKey: "label",
-            cell: (r) => (
-              <div>
-                <div>{r.label}</div>
-                <div className="text-xs text-muted">{r.owner_name} ({r.source_type})</div>
-              </div>
-            ),
-          },
-          {
-            key: "status",
-            header: "Status",
-            cell: (r) => <StatusBadge status={r.active ? "ACTIVE" : "INACTIVE"} />,
-          },
-          {
-            key: "actions",
-            header: "",
-            hideable: false,
-            cell: (r) => (
-              <div className="flex items-center justify-end gap-2">
-                <button
-                  type="button"
-                  className="btn-secondary text-xs"
-                  onClick={() => {
-                    const link = `${location.origin}/register?school=${school.slug}&ref=${r.code}`;
-                    navigator.clipboard?.writeText(link).catch(() => {});
-                    setCopiedId(r.id);
-                    setTimeout(() => setCopiedId(null), 2000);
-                  }}
-                >
-                  <Copy size={13} aria-hidden />
-                  {copiedId === r.id ? "Copied" : "Copy link"}
-                </button>
-                <button
-                  type="button"
-                  disabled={busy}
-                  className="btn-quiet text-xs"
-                  onClick={() => toggleActive(r)}
-                >
-                  {r.active ? "Disable" : "Enable"}
-                </button>
-              </div>
-            ),
-          },
-        ]}
+        onRefresh={() => {
+          table.refresh();
+          loadStats();
+        }}
+        emptyTitle="No referral links created yet"
       />
 
-      <Drawer
-        open={creating}
-        title="Create referral code"
-        description="Leave custom code blank to generate one automatically."
-        onClose={() => setCreating(false)}
-      >
+      {/* Create Referral Dialog */}
+      <Dialog open={creating} title="Create referral link" size="md" onClose={() => setCreating(false)}>
         <form onSubmit={createCode} className="grid gap-4">
-          <label>
-            Label
-            <input required name="label" placeholder="Summer walk-in campaign" />
-          </label>
-          <label>
-            Custom code (optional)
-            <input name="code" maxLength={32} placeholder="ISHA2026" />
-          </label>
-          <button type="submit" disabled={busy} className="btn">
-            Create code
-          </button>
+          {isStaff && (
+            <div className="flex gap-2">
+              <button
+                type="button"
+                className={mode === "auto" ? "btn-primary text-xs" : "btn-secondary text-xs"}
+                onClick={() => {
+                  setMode("auto");
+                  void fetchPreviewKey("auto");
+                }}
+              >
+                Automatic random code
+              </button>
+              <button
+                type="button"
+                className={mode === "custom" ? "btn-primary text-xs" : "btn-secondary text-xs"}
+                onClick={() => {
+                  setMode("custom");
+                  void fetchPreviewKey("custom");
+                }}
+              >
+                Custom campaign code
+              </button>
+            </div>
+          )}
+
+          <FormField label="Referral name / label" required>
+            <input
+              required
+              value={label}
+              onChange={(e) => setLabel(e.target.value)}
+              placeholder="e.g. Summer College Drive"
+            />
+          </FormField>
+
+          {mode === "custom" && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <FormField label="Short word or campaign" required hint="Letters & numbers only">
+                <input
+                  required
+                  value={word}
+                  onChange={(e) => setWord(e.target.value)}
+                  placeholder="college"
+                />
+              </FormField>
+              <FormField label="Optional number" hint="Label suffix only">
+                <input
+                  value={number}
+                  onChange={(e) => setNumber(e.target.value)}
+                  placeholder="26"
+                />
+              </FormField>
+            </div>
+          )}
+
+          <div className="p-3 rounded-lg bg-[var(--surface-hover)] border border-[var(--border)] grid gap-2">
+            <div className="flex items-center justify-between text-xs text-muted">
+              <span>Backend-generated code preview (random key locked)</span>
+              <button
+                type="button"
+                className="btn-secondary text-xs px-2 py-0.5 inline-flex items-center gap-1"
+                onClick={() => void fetchPreviewKey(mode)}
+              >
+                <RefreshCw size={11} /> Regenerate
+              </button>
+            </div>
+            <div className="font-mono text-sm font-bold">{previewCode}</div>
+          </div>
+
+          <div className="flex justify-end gap-2">
+            <button type="button" className="btn-secondary text-sm" onClick={() => setCreating(false)}>
+              Cancel
+            </button>
+            <button type="submit" className="btn-primary text-sm" disabled={busy}>
+              {busy ? "Creating…" : "Create referral"}
+            </button>
+          </div>
         </form>
-      </Drawer>
+      </Dialog>
+
+      {/* QR Dialog */}
+      <Dialog open={Boolean(qrItem)} title={`Share referral: ${qrItem?.code || ""}`} onClose={() => setQrItem(null)}>
+        {qrItem && (
+          <div className="grid gap-3 text-center">
+            <p className="text-xs text-muted font-mono break-all">
+              {typeof window !== "undefined" ? `${window.location.origin}/r/${qrItem.code}` : `/r/${qrItem.code}`}
+            </p>
+            {qrDataUrl && (
+              <div className="grid place-items-center gap-2 p-3 rounded bg-white">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={qrDataUrl} alt={`QR for ${qrItem.code}`} className="w-48 h-48" />
+                <a href={qrDataUrl} download={`referral-${qrItem.code}.png`} className="btn-primary text-xs inline-flex items-center gap-1">
+                  <Download size={13} /> Download QR PNG
+                </a>
+              </div>
+            )}
+          </div>
+        )}
+      </Dialog>
     </div>
   );
 }

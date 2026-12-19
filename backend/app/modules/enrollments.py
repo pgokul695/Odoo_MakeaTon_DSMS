@@ -342,6 +342,20 @@ def create_enrollment(data: EnrollmentCreate, db: DB, m: Member, actor: Actor):
     )
     require(c is not None, 404, "Course unavailable")
 
+    dup_enr = db.scalar(
+        select(Enrollment).filter(
+            Enrollment.school_id == m.school_id,
+            Enrollment.learner_id == data.learner_id,
+            Enrollment.course_id == data.course_id,
+            Enrollment.status.in_(["DRAFT", "PENDING_REVIEW", "ACTIVE"]),
+        )
+    )
+    require(
+        dup_enr is None,
+        409,
+        "Learner already has an active or pending enrollment for this course",
+    )
+
     enq = None
     if data.enquiry_id is not None:
         lock(db, f"convert:{m.school_id}:{data.enquiry_id}")

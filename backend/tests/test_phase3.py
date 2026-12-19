@@ -58,9 +58,10 @@ def test_crm_duplicates_followups_trials_referrals_and_conversion(client, db):
     # Create referral code
     ref_res = c.post(
         f"/api/v1/schools/{s1['id']}/referrals",
-        json={"label": "Spring Referral", "code": "SPRING26", "source_type": "office"},
+        json={"label": "Spring Referral", "mode": "custom", "word": "spring", "number": "26", "source_type": "office"},
     )
     assert ref_res.status_code == 201
+    spring_code = ref_res.json()["code"]
 
     # Create enquiry with referral code
     enq_res = c.post(
@@ -69,7 +70,7 @@ def test_crm_duplicates_followups_trials_referrals_and_conversion(client, db):
             "name": "Meera Nair",
             "phone": "+91 98950 11223",
             "source": "phone",
-            "referral_code": "SPRING26",
+            "referral_code": spring_code,
         },
     )
     assert enq_res.status_code == 201

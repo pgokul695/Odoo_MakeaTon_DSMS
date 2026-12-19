@@ -4,7 +4,7 @@ from secrets import token_hex
 from typing import Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
@@ -172,6 +172,8 @@ class EnquiryCreate(BaseModel):
     referral_code: str | None = Field(None, max_length=32)
     next_followup_at: datetime | None = None
     notes: str | None = Field(None, max_length=1000)
+    duplicate_resolution: Literal["reject", "confirm_distinct", "repeat_course"] = "reject"
+    duplicate_reason: str | None = Field(None, max_length=300)
 
 
 class EnquiryUpdate(BaseModel):
@@ -202,6 +204,8 @@ class EnquiryUpdate(BaseModel):
     status_note: str | None = Field(None, max_length=300)
     next_followup_at: datetime | None = None
     notes: str | None = Field(None, max_length=1000)
+    duplicate_resolution: Literal["reject", "confirm_distinct", "repeat_course"] = "reject"
+    duplicate_reason: str | None = Field(None, max_length=300)
 
 
 @router.get("/enquiries/duplicates")
@@ -346,14 +350,61 @@ def create_enquiry(data: EnquiryCreate, db: DB, m: Member, actor: Actor):
     ref_id = None
     if data.referral_code:
         ref = db.scalar(
-            select(ReferralCode).filter_by(
-                school_id=m.school_id,
-                code=data.referral_code.strip().upper(),
-                active=True,
+            select(ReferralCode).filter(
+                ReferralCode.school_id == m.school_id,
+                func.lower(ReferralCode.code) == data.referral_code.strip().lower(),
+                ReferralCode.active.is_(True),
             )
         )
         require(ref is not None, 404, "Invalid or inactive referral code")
         ref_id = ref.id
+
+    phone_norm = normalize_phone(data.phone)
+    email_norm = data.email.strip().lower() if data.email else None
+    contact_conds = []
+    if phone_norm:
+        contact_conds.append(Enquiry.phone_normalized == phone_norm)
+    if email_norm:
+        contact_conds.append(func.lower(Enquiry.email) == email_norm)
+
+    if contact_conds:
+        active_matches = db.scalars(
+            select(Enquiry)
+            .filter(
+                Enquiry.school_id == m.school_id,
+                Enquiry.status.notin_(["CLOSED", "NOT_INTERESTED", "CONVERTED"]),
+                or_(*contact_conds),
+            )
+            .order_by(Enquiry.created.asc())
+        ).all()
+        exact = next((e for e in active_matches if e.course_id == data.course_id), None)
+        if exact is not None and data.duplicate_resolution != "confirm_distinct":
+            raise HTTPException(
+                409,
+                detail={
+                    "message": f"This person already has an active enquiry ({exact.enquiry_code}) for this course. Open the existing enquiry to continue.",
+                    "error_code": "EXACT_DUPLICATE",
+                    "existing_enquiry_id": str(exact.id),
+                    "existing_enquiry_code": exact.enquiry_code,
+                },
+            )
+        if active_matches and data.duplicate_resolution == "reject":
+            first = active_matches[0]
+            raise HTTPException(
+                409,
+                detail={
+                    "message": f"Matching contact found on enquiry {first.enquiry_code} ({first.name}). Confirm a distinct person or repeat course interest with a reason.",
+                    "error_code": "POTENTIAL_DUPLICATE",
+                    "existing_enquiry_id": str(first.id),
+                    "existing_enquiry_code": first.enquiry_code,
+                },
+            )
+        if active_matches and data.duplicate_resolution in ("confirm_distinct", "repeat_course"):
+            require(
+                bool(data.duplicate_reason and len(data.duplicate_reason.strip()) >= 5),
+                400,
+                "A meaningful reason (at least 5 characters) is required for a duplicate exception",
+            )
 
     code = f"ENQ-{token_hex(3).upper()}"
     enq = Enquiry(
@@ -361,8 +412,8 @@ def create_enquiry(data: EnquiryCreate, db: DB, m: Member, actor: Actor):
         enquiry_code=code,
         name=data.name.strip(),
         phone=data.phone.strip() if data.phone else None,
-        phone_normalized=normalize_phone(data.phone),
-        email=data.email.strip().lower() if data.email else None,
+        phone_normalized=phone_norm,
+        email=email_norm,
         preferred_contact=data.preferred_contact,
         source=data.source,
         vehicle_interest=data.vehicle_interest,
@@ -390,7 +441,16 @@ def create_enquiry(data: EnquiryCreate, db: DB, m: Member, actor: Actor):
             note="Enquiry created",
         )
     )
-    audit(db, "enquiry.created", enq, actor, m.school_id, code=code)
+    audit(
+        db,
+        "enquiry.created",
+        enq,
+        actor,
+        m.school_id,
+        code=code,
+        duplicate_resolution=data.duplicate_resolution,
+        duplicate_reason=data.duplicate_reason,
+    )
     if assignee != m.id:
         notify(
             db,
@@ -870,3 +930,30 @@ def update_trial_request(
         tr.notes = data.notes
     audit(db, "trial.updated", tr, actor, m.school_id, status=tr.status)
     return {"ok": True}
+
+
+class ReopenEnquiryIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    reason: str = Field(min_length=5, max_length=300)
+
+
+@router.post("/enquiries/{enquiry_id}/reopen")
+def reopen_enquiry(enquiry_id: UUID, data: ReopenEnquiryIn, db: DB, m: Member, actor: Actor):
+    _require_crm_access(db, m)
+    enq = db.scalar(select(Enquiry).filter_by(school_id=m.school_id, id=enquiry_id))
+    require(enq is not None, 404, "Enquiry unavailable")
+    require(enq.status in {"CLOSED", "NOT_INTERESTED"}, 409, "Only closed or not-interested enquiries can be reopened")
+    old_status = enq.status
+    enq.status = "CONTACTED"
+    db.add(
+        EnquiryStatusHistory(
+            school_id=m.school_id,
+            enquiry_id=enq.id,
+            from_status=old_status,
+            to_status="CONTACTED",
+            changed_by_member_id=m.id,
+            note=f"Reopened: {data.reason.strip()}",
+        )
+    )
+    audit(db, "enquiry.reopened", enq, actor, m.school_id, from_status=old_status, reason=data.reason.strip())
+    return {"ok": True, "status": enq.status}
