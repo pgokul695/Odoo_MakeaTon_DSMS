@@ -13,6 +13,7 @@ from app.db.models import (
     User,
     Vehicle,
 )
+from app.modules.branches import seed_multi_branch_demo
 from tests.test_foundation import login
 
 
@@ -33,9 +34,10 @@ def test_multi_branch_operations_permissions_transfers_and_analytics(client, db)
         == 200
     )
 
-    # 3. Seed demo branches (Kakkanad — Main Branch, Edappally Branch, Aluva Branch)
-    seed_res = client.post(f"/api/v1/schools/{school_id}/branches/seed-demo")
-    assert seed_res.status_code == 200, seed_res.text
+    # 3. Seed demo branches via internal helper (no public seed endpoint)
+    assert client.post(f"/api/v1/schools/{school_id}/branches/seed-demo").status_code in (404, 405)
+    seed_multi_branch_demo(db, school_id)
+    db.commit()
 
     branches_res = client.get(f"/api/v1/schools/{school_id}/branches")
     assert branches_res.status_code == 200, branches_res.text

@@ -722,16 +722,3 @@ def seed_multi_branch_demo(db: DB, school_id: UUID) -> dict:
                 )
 
     return {"branches": [_serialize_branch(b) for b in created_or_updated]}
-
-
-@router.post("/seed-demo")
-def trigger_seed_demo(db: DB, m: Member, actor: Actor):
-    _require_multi_branch(db, m.school_id)
-    require(
-        bool(roles(db, m) & {"owner", "admin"}),
-        403,
-        "Only owners or administrators can seed branch demo data",
-    )
-    res = seed_multi_branch_demo(db, m.school_id)
-    audit(db, "branch.demo_seeded", m, actor, m.school_id)
-    return res

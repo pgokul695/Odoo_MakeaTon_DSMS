@@ -101,20 +101,6 @@ export default function BranchesPage() {
     }
   }
 
-  async function seedDemo() {
-    if (!school) return;
-    setBusy(true);
-    setError("");
-    try {
-      await api(`/schools/${school.id}/branches/seed-demo`, {});
-      await load();
-    } catch (err) {
-      setError((err as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  }
-
   if (!school) return null;
   if (!enabled) {
     return (
@@ -138,9 +124,6 @@ export default function BranchesPage() {
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <button type="button" className="btn-secondary text-xs" disabled={busy} onClick={() => void seedDemo()}>
-            Seed 3 Kochi branches
-          </button>
           <button type="button" className="btn-primary text-xs" onClick={() => setShowCreate(true)}>
             Add branch
           </button>

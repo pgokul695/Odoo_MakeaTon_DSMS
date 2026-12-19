@@ -2153,13 +2153,18 @@ class StaffPayrollProfile(Tenant, Base):
     member_id: Mapped[UUID]
     branch_id: Mapped[UUID | None]
     employment_type: Mapped[str] = col(default="full_time", server_default="full_time")
+    compensation_mode: Mapped[str] = col(default="fixed", server_default="fixed")
     base_salary_paise: Mapped[int] = col(default=0, server_default="0")
+    hourly_rate_paise: Mapped[int] = col(default=0, server_default="0")
     per_lesson_bonus_paise: Mapped[int] = col(default=0, server_default="0")
+    effective_from: Mapped[date | None] = col(Date, default=None)
     active: Mapped[bool] = col(default=True, server_default="true")
     __table_args__ = (
         UniqueConstraint("school_id", "member_id"),
         member_fk("member_id"),
         CheckConstraint("base_salary_paise >= 0"),
+        CheckConstraint("hourly_rate_paise >= 0"),
+        CheckConstraint("compensation_mode in ('fixed','hourly','per_lesson','hybrid')"),
     )
 
 
@@ -2172,12 +2177,17 @@ class PayrollRun(Tenant, Base):
     created_by_member_id: Mapped[UUID]
     approved_by_member_id: Mapped[UUID | None]
     approved_at: Mapped[datetime | None]
+    payment_reference: Mapped[str | None]
+    payment_method: Mapped[str | None]
+    paid_by_member_id: Mapped[UUID | None]
+    paid_at: Mapped[datetime | None]
     __table_args__ = (
         UniqueConstraint("school_id", "id"),
         UniqueConstraint("school_id", "period_start", "period_end"),
-        CheckConstraint("status in ('DRAFT','APPROVED','PAID')"),
+        CheckConstraint("status in ('DRAFT','REVIEW','APPROVED','PAID')"),
         member_fk("created_by_member_id"),
         member_fk("approved_by_member_id"),
+        member_fk("paid_by_member_id"),
     )
 
 
@@ -2186,10 +2196,17 @@ class PayrollLineItem(Tenant, Base):
     run_id: Mapped[UUID]
     member_id: Mapped[UUID]
     branch_id: Mapped[UUID | None]
+    attendance_days: Mapped[int] = col(default=0, server_default="0")
+    teaching_hours: Mapped[float] = col(default=0.0, server_default="0")
+    completed_lessons_count: Mapped[int] = col(default=0, server_default="0")
     base_paise: Mapped[int] = col(default=0, server_default="0")
+    hourly_earnings_paise: Mapped[int] = col(default=0, server_default="0")
     lesson_earnings_paise: Mapped[int] = col(default=0, server_default="0")
+    adjustment_paise: Mapped[int] = col(default=0, server_default="0")
+    adjustment_reason: Mapped[str | None]
     deductions_paise: Mapped[int] = col(default=0, server_default="0")
     net_paise: Mapped[int] = col(default=0, server_default="0")
+    payslip_number: Mapped[str | None]
     status: Mapped[str] = col(default="PENDING", server_default="PENDING")
     __table_args__ = (
         UniqueConstraint("school_id", "run_id", "member_id"),
@@ -2197,6 +2214,66 @@ class PayrollLineItem(Tenant, Base):
             ["school_id", "run_id"], ["payroll_runs.school_id", "payroll_runs.id"]
         ),
         member_fk("member_id"),
+    )
+
+
+class ChartAccount(Tenant, Base):
+    __tablename__ = "chart_accounts"
+    code: Mapped[str]
+    name: Mapped[str]
+    account_type: Mapped[str]
+    normal_balance: Mapped[str]
+    is_system: Mapped[bool] = col(default=False, server_default="false")
+    active: Mapped[bool] = col(default=True, server_default="true")
+    description: Mapped[str | None]
+    __table_args__ = (
+        UniqueConstraint("school_id", "id"),
+        UniqueConstraint("school_id", "code"),
+        CheckConstraint(
+            "account_type in ('ASSET','LIABILITY','EQUITY','REVENUE','EXPENSE')"
+        ),
+        CheckConstraint("normal_balance in ('DEBIT','CREDIT')"),
+    )
+
+
+class JournalEntry(Tenant, Base):
+    __tablename__ = "journal_entries"
+    entry_number: Mapped[str]
+    entry_date: Mapped[date] = col(Date)
+    branch_id: Mapped[UUID | None]
+    source_type: Mapped[str] = col(default="MANUAL", server_default="MANUAL")
+    source_id: Mapped[UUID | None]
+    description: Mapped[str]
+    status: Mapped[str] = col(default="POSTED", server_default="POSTED")
+    reversed_entry_id: Mapped[UUID | None]
+    created_by_member_id: Mapped[UUID]
+    __table_args__ = (
+        UniqueConstraint("school_id", "id"),
+        UniqueConstraint("school_id", "entry_number"),
+        CheckConstraint("status in ('POSTED','REVERSED')"),
+        member_fk("created_by_member_id"),
+    )
+
+
+class JournalLine(Tenant, Base):
+    __tablename__ = "journal_lines"
+    entry_id: Mapped[UUID]
+    account_id: Mapped[UUID]
+    branch_id: Mapped[UUID | None]
+    debit_paise: Mapped[int] = col(default=0, server_default="0")
+    credit_paise: Mapped[int] = col(default=0, server_default="0")
+    memo: Mapped[str | None]
+    __table_args__ = (
+        CheckConstraint("debit_paise >= 0 and credit_paise >= 0"),
+        CheckConstraint("(debit_paise = 0) != (credit_paise = 0)"),
+        ForeignKeyConstraint(
+            ["school_id", "entry_id"],
+            ["journal_entries.school_id", "journal_entries.id"],
+        ),
+        ForeignKeyConstraint(
+            ["school_id", "account_id"],
+            ["chart_accounts.school_id", "chart_accounts.id"],
+        ),
     )
 
 
