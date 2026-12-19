@@ -1595,3 +1595,358 @@ class InstructorEarning(Tenant, Base):
         member_fk("approved_by_member_id"),
         CheckConstraint("amount_paise >= 0"),
     )
+
+
+class Competency(Tenant, Base):
+    __tablename__ = "competencies"
+    code: Mapped[str]
+    name: Mapped[str]
+    description: Mapped[str | None]
+    category: Mapped[str]
+    vehicle_category: Mapped[str] = col(default="car", server_default="car")
+    critical: Mapped[bool] = col(default=False, server_default="false")
+    active: Mapped[bool] = col(default=True, server_default="true")
+    __table_args__ = (
+        UniqueConstraint("school_id", "id"),
+        UniqueConstraint("school_id", "code"),
+    )
+
+
+class CurriculumTemplate(Tenant, Base):
+    __tablename__ = "curriculum_templates"
+    code: Mapped[str]
+    name: Mapped[str]
+    course_id: Mapped[UUID | None]
+    vehicle_category: Mapped[str] = col(default="car", server_default="car")
+    current_version: Mapped[int] = col(default=1, server_default="1")
+    active: Mapped[bool] = col(default=True, server_default="true")
+    __table_args__ = (
+        UniqueConstraint("school_id", "id"),
+        UniqueConstraint("school_id", "code"),
+        ForeignKeyConstraint(
+            ["school_id", "course_id"], ["courses.school_id", "courses.id"]
+        ),
+    )
+
+
+class CurriculumVersion(Tenant, Base):
+    __tablename__ = "curriculum_versions"
+    curriculum_id: Mapped[UUID]
+    version_number: Mapped[int]
+    requirements_snapshot: Mapped[list] = col(JSON, default=list)
+    __table_args__ = (
+        UniqueConstraint("school_id", "id"),
+        UniqueConstraint("school_id", "curriculum_id", "version_number"),
+        ForeignKeyConstraint(
+            ["school_id", "curriculum_id"],
+            ["curriculum_templates.school_id", "curriculum_templates.id"],
+            ondelete="CASCADE",
+        ),
+    )
+
+
+class LessonAssessment(Tenant, Base):
+    __tablename__ = "lesson_assessments"
+    lesson_id: Mapped[UUID]
+    learner_id: Mapped[UUID]
+    enrollment_id: Mapped[UUID | None]
+    instructor_id: Mapped[UUID]
+    competency_id: Mapped[UUID]
+    curriculum_version_id: Mapped[UUID | None]
+    proficiency_level: Mapped[str]
+    difficulties: Mapped[str | None]
+    feedback: Mapped[str | None]
+    recommended_focus: Mapped[str | None]
+    follow_up_required: Mapped[bool] = col(default=False, server_default="false")
+    assessed_at: Mapped[datetime] = col(server_default=func.now())
+    __table_args__ = (
+        UniqueConstraint("school_id", "lesson_id", "competency_id"),
+        ForeignKeyConstraint(
+            ["school_id", "lesson_id"],
+            ["scheduled_lessons.school_id", "scheduled_lessons.id"],
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["school_id", "learner_id"], ["learners.school_id", "learners.member_id"]
+        ),
+        ForeignKeyConstraint(
+            ["school_id", "instructor_id"],
+            ["instructors.school_id", "instructors.member_id"],
+        ),
+        ForeignKeyConstraint(
+            ["school_id", "competency_id"],
+            ["competencies.school_id", "competencies.id"],
+        ),
+    )
+
+
+class LessonRecommendation(Tenant, Base):
+    __tablename__ = "lesson_recommendations"
+    learner_id: Mapped[UUID]
+    enrollment_id: Mapped[UUID | None]
+    recommended_activity_type: Mapped[str]
+    focus_competency_codes: Mapped[list] = col(JSON, default=list)
+    reason: Mapped[str]
+    priority: Mapped[int] = col(default=1, server_default="1")
+    status: Mapped[str] = col(default="SUGGESTED", server_default="SUGGESTED")
+    override_reason: Mapped[str | None]
+    instructor_id: Mapped[UUID | None]
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["school_id", "learner_id"], ["learners.school_id", "learners.member_id"]
+        ),
+    )
+
+
+class Question(Tenant, Base):
+    __tablename__ = "questions"
+    category: Mapped[str]
+    difficulty: Mapped[str] = col(default="medium", server_default="medium")
+    vehicle_category: Mapped[str] = col(default="all", server_default="all")
+    jurisdiction: Mapped[str] = col(default="IN-GEN", server_default="IN-GEN")
+    source_reference: Mapped[str] = col(
+        default="Original Practice Question", server_default="Original Practice Question"
+    )
+    is_official_sample: Mapped[bool] = col(default=False, server_default="false")
+    review_status: Mapped[str] = col(default="PUBLISHED", server_default="PUBLISHED")
+    current_version: Mapped[int] = col(default=1, server_default="1")
+    active: Mapped[bool] = col(default=True, server_default="true")
+    __table_args__ = (UniqueConstraint("school_id", "id"),)
+
+
+class QuestionVersion(Tenant, Base):
+    __tablename__ = "question_versions"
+    question_id: Mapped[UUID]
+    version_number: Mapped[int]
+    prompt: Mapped[str]
+    options: Mapped[list] = col(JSON, default=list)
+    correct_index: Mapped[int]
+    explanation: Mapped[str]
+    __table_args__ = (
+        UniqueConstraint("school_id", "id"),
+        UniqueConstraint("school_id", "question_id", "version_number"),
+        ForeignKeyConstraint(
+            ["school_id", "question_id"],
+            ["questions.school_id", "questions.id"],
+            ondelete="CASCADE",
+        ),
+    )
+
+
+class TestConfiguration(Tenant, Base):
+    __tablename__ = "test_configurations"
+    name: Mapped[str]
+    mode: Mapped[str]  # practice | mock
+    question_count: Mapped[int] = col(default=10, server_default="10")
+    duration_minutes: Mapped[int] = col(default=15, server_default="15")
+    pass_percentage: Mapped[int] = col(default=60, server_default="60")
+    category: Mapped[str | None]
+    active: Mapped[bool] = col(default=True, server_default="true")
+    __table_args__ = (UniqueConstraint("school_id", "id"),)
+
+
+class TestAttempt(Tenant, Base):
+    __tablename__ = "test_attempts"
+    learner_id: Mapped[UUID]
+    config_id: Mapped[UUID | None]
+    mode: Mapped[str]
+    status: Mapped[str] = col(default="IN_PROGRESS", server_default="IN_PROGRESS")
+    question_version_ids: Mapped[list] = col(JSON, default=list)
+    answers: Mapped[dict] = col(JSON, default=dict)
+    score_count: Mapped[int] = col(default=0, server_default="0")
+    total_count: Mapped[int] = col(default=0, server_default="0")
+    passed: Mapped[bool | None]
+    started_at: Mapped[datetime] = col(server_default=func.now())
+    expires_at: Mapped[datetime | None]
+    submitted_at: Mapped[datetime | None]
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["school_id", "learner_id"], ["learners.school_id", "learners.member_id"]
+        ),
+    )
+
+
+class PracticalMockTest(Tenant, Base):
+    __tablename__ = "practical_mock_tests"
+    learner_id: Mapped[UUID]
+    enrollment_id: Mapped[UUID | None]
+    instructor_id: Mapped[UUID]
+    lesson_id: Mapped[UUID | None]
+    vehicle_category: Mapped[str] = col(default="car", server_default="car")
+    test_date: Mapped[date] = col(Date)
+    criteria_results: Mapped[list] = col(JSON, default=list)
+    overall_result: Mapped[str]  # PASS | NEEDS_PRACTICE | FAIL
+    feedback: Mapped[str | None]
+    recommended_extra_lessons: Mapped[int] = col(default=0, server_default="0")
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["school_id", "learner_id"], ["learners.school_id", "learners.member_id"]
+        ),
+        ForeignKeyConstraint(
+            ["school_id", "instructor_id"],
+            ["instructors.school_id", "instructors.member_id"],
+        ),
+    )
+
+
+class ReadinessAssessment(Tenant, Base):
+    __tablename__ = "readiness_assessments"
+    learner_id: Mapped[UUID]
+    enrollment_id: Mapped[UUID | None]
+    status: Mapped[str]
+    theory_ready: Mapped[bool] = col(default=False, server_default="false")
+    practical_ready: Mapped[bool] = col(default=False, server_default="false")
+    rationale: Mapped[str]
+    reviewed_by_member_id: Mapped[UUID | None]
+    override_reason: Mapped[str | None]
+    assessed_at: Mapped[datetime] = col(server_default=func.now())
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["school_id", "learner_id"], ["learners.school_id", "learners.member_id"]
+        ),
+        member_fk("reviewed_by_member_id"),
+    )
+
+
+class LicenceJourney(Tenant, Base):
+    __tablename__ = "licence_journeys"
+    learner_id: Mapped[UUID]
+    enrollment_id: Mapped[UUID | None]
+    vehicle_category: Mapped[str] = col(default="car", server_default="car")
+    journey_type: Mapped[str] = col(
+        default="new_ll_and_dl", server_default="new_ll_and_dl"
+    )
+    stage: Mapped[str] = col(
+        default="DOCUMENTS_PENDING", server_default="DOCUMENTS_PENDING"
+    )
+    ll_number: Mapped[str | None]
+    ll_issue_date: Mapped[date | None] = col(Date, default=None)
+    ll_expiry_date: Mapped[date | None] = col(Date, default=None)
+    dl_earliest_eligible_date: Mapped[date | None] = col(Date, default=None)
+    ll_waiting_days_rule: Mapped[int] = col(default=30, server_default="30")
+    ll_validity_months_rule: Mapped[int] = col(default=6, server_default="6")
+    application_number: Mapped[str | None]
+    source_type: Mapped[str] = col(
+        default="MANUAL_ENTRY", server_default="MANUAL_ENTRY"
+    )
+    synthetic: Mapped[bool] = col(default=False, server_default="false")
+    coordinator_member_id: Mapped[UUID | None]
+    notes: Mapped[str | None]
+    updated: Mapped[datetime] = col(server_default=func.now(), onupdate=func.now())
+    __table_args__ = (
+        UniqueConstraint("school_id", "id"),
+        ForeignKeyConstraint(
+            ["school_id", "learner_id"], ["learners.school_id", "learners.member_id"]
+        ),
+        member_fk("coordinator_member_id"),
+    )
+
+
+class LicenceStatusHistory(Tenant, Base):
+    __tablename__ = "licence_status_history"
+    journey_id: Mapped[UUID]
+    from_stage: Mapped[str | None]
+    to_stage: Mapped[str]
+    changed_by_member_id: Mapped[UUID]
+    note: Mapped[str | None]
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["school_id", "journey_id"],
+            ["licence_journeys.school_id", "licence_journeys.id"],
+            ondelete="CASCADE",
+        ),
+        member_fk("changed_by_member_id"),
+    )
+
+
+class RTOAppointment(Tenant, Base):
+    __tablename__ = "rto_appointments"
+    journey_id: Mapped[UUID]
+    learner_id: Mapped[UUID]
+    appointment_ref: Mapped[str | None]
+    appointment_at: Mapped[datetime]
+    rto_location: Mapped[str]
+    test_category: Mapped[str] = col(default="DL", server_default="DL")
+    scheduled_lesson_id: Mapped[UUID | None]
+    vehicle_id: Mapped[UUID | None]
+    instructor_id: Mapped[UUID | None]
+    status: Mapped[str] = col(default="SCHEDULED", server_default="SCHEDULED")
+    source_type: Mapped[str] = col(
+        default="MANUAL_ENTRY", server_default="MANUAL_ENTRY"
+    )
+    synthetic: Mapped[bool] = col(default=False, server_default="false")
+    __table_args__ = (
+        UniqueConstraint("school_id", "id"),
+        ForeignKeyConstraint(
+            ["school_id", "journey_id"],
+            ["licence_journeys.school_id", "licence_journeys.id"],
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["school_id", "learner_id"], ["learners.school_id", "learners.member_id"]
+        ),
+    )
+
+
+class DrivingTestAttempt(Tenant, Base):
+    __tablename__ = "driving_test_attempts"
+    journey_id: Mapped[UUID]
+    appointment_id: Mapped[UUID | None]
+    learner_id: Mapped[UUID]
+    attempt_number: Mapped[int] = col(default=1, server_default="1")
+    test_date: Mapped[date] = col(Date)
+    outcome: Mapped[str] = col(
+        default="AWAITING_RESULT", server_default="AWAITING_RESULT"
+    )
+    is_first_valid_attempt: Mapped[bool] = col(default=True, server_default="true")
+    observations: Mapped[str | None]
+    recommended_extra_lessons: Mapped[int] = col(default=0, server_default="0")
+    source_type: Mapped[str] = col(
+        default="MANUAL_ENTRY", server_default="MANUAL_ENTRY"
+    )
+    synthetic: Mapped[bool] = col(default=False, server_default="false")
+    recorded_by_member_id: Mapped[UUID]
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["school_id", "journey_id"],
+            ["licence_journeys.school_id", "licence_journeys.id"],
+            ondelete="CASCADE",
+        ),
+        member_fk("recorded_by_member_id"),
+    )
+
+
+class TrainingCertificate(Tenant, Base):
+    __tablename__ = "training_certificates"
+    certificate_number: Mapped[str]
+    learner_id: Mapped[UUID]
+    enrollment_id: Mapped[UUID | None]
+    certificate_type: Mapped[str] = col(
+        default="school_completion", server_default="school_completion"
+    )
+    issued_date: Mapped[date] = col(Date)
+    issued_by_member_id: Mapped[UUID]
+    snapshot_json: Mapped[dict] = col(JSON, default=dict)
+    __table_args__ = (
+        UniqueConstraint("school_id", "certificate_number"),
+        ForeignKeyConstraint(
+            ["school_id", "learner_id"], ["learners.school_id", "learners.member_id"]
+        ),
+        member_fk("issued_by_member_id"),
+    )
+
+
+class LearnerFeedback(Tenant, Base):
+    __tablename__ = "learner_feedback"
+    learner_id: Mapped[UUID]
+    enrollment_id: Mapped[UUID | None]
+    rating: Mapped[int | None]
+    categories: Mapped[list] = col(JSON, default=list)
+    comments: Mapped[str | None]
+    reviewed_by_member_id: Mapped[UUID | None]
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["school_id", "learner_id"], ["learners.school_id", "learners.member_id"]
+        ),
+        CheckConstraint("rating is null or (rating >= 1 and rating <= 5)"),
+    )

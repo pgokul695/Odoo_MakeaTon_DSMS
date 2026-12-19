@@ -12,6 +12,8 @@ export type ActionIconId =
   | "fleet"
   | "schedule"
   | "finance"
+  | "learning"
+  | "licences"
   | "route_preview"
   | "garage"
   | "referrals"
@@ -155,6 +157,31 @@ export const ACTION_REGISTRY: RegistryEntry[] = [
     requiredCapabilities: ["core.finance"],
     contexts: ["sidebar", "mobile_nav", "quick_link", "command_palette"],
     mobilePrimary: true,
+  },
+  {
+    id: "learning",
+    label: "Learning",
+    description: "Competency progress, assessments, theory practice, and test readiness",
+    category: "Navigation",
+    icon: "learning",
+    href: "/learning",
+    keywords: ["competency", "assessment", "quiz", "mock test", "road signs", "readiness"],
+    requiredPermissions: ["learning.read"],
+    requiredCapabilities: ["core.learning"],
+    contexts: ["sidebar", "mobile_nav", "quick_link", "command_palette"],
+    mobilePrimary: true,
+  },
+  {
+    id: "licences",
+    label: "Licences",
+    description: "Learner & driving licence journeys, RTO appointments, and certificates",
+    category: "Navigation",
+    icon: "licences",
+    href: "/licences",
+    keywords: ["rto", "sarathi", "learner licence", "driving test", "certificate", "form 5"],
+    requiredPermissions: ["licences.read"],
+    requiredCapabilities: ["core.licences"],
+    contexts: ["sidebar", "quick_link", "command_palette"],
   },
   {
     id: "fleet",

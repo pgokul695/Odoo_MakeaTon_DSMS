@@ -49,6 +49,8 @@ export default function DashboardPage() {
     "action_centre",
     "schedule_overview",
     "finance_overview",
+    "learning_progress",
+    "licence_overview",
     "fleet_overview",
     "garage_overview",
     "availability_overview",

@@ -1,4 +1,6 @@
 import {
+  Award,
+  BadgeCheck,
   Bell,
   Blocks,
   BookOpen,
@@ -52,6 +54,10 @@ export function RegistryIcon({
       return <CalendarCheck size={size} aria-hidden />;
     case "finance":
       return <IndianRupee size={size} aria-hidden />;
+    case "learning":
+      return <Award size={size} aria-hidden />;
+    case "licences":
+      return <BadgeCheck size={size} aria-hidden />;
     case "fleet":
       return <CarFront size={size} aria-hidden />;
     case "route_preview":

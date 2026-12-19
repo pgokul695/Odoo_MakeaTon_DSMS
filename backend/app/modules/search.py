@@ -17,6 +17,7 @@ from app.db.models import (
     InventoryPart,
     Invoice,
     Learner,
+    LicenceJourney,
     Membership,
     ReferralCode,
     ScheduledLesson,
@@ -549,10 +550,55 @@ def _search_invoices(
     ]
 
 
+def _search_licences(
+    db: Session, m: Membership, actor: User, q: str, limit: int
+) -> list[SearchResultItem]:
+    r = roles(db, m)
+    pattern = f"%{q}%"
+    stmt = select(LicenceJourney).filter(
+        LicenceJourney.school_id == m.school_id,
+        or_(
+            LicenceJourney.ll_number.ilike(pattern),
+            LicenceJourney.application_number.ilike(pattern),
+            LicenceJourney.stage.ilike(pattern),
+        ),
+    )
+    if r & {"owner", "admin", "office", "instructor"}:
+        pass
+    elif "student" in r:
+        stmt = stmt.filter(LicenceJourney.learner_id == m.id)
+    elif "parent" in r:
+        linked = list(
+            db.scalars(
+                select(Guardian.learner_id).filter_by(
+                    school_id=m.school_id, parent_id=m.id, active=True
+                )
+            ).all()
+        )
+        if not linked:
+            return []
+        stmt = stmt.filter(LicenceJourney.learner_id.in_(linked))
+    else:
+        return []
+    rows = db.scalars(stmt.order_by(LicenceJourney.updated.desc()).limit(limit)).all()
+    return [
+        SearchResultItem(
+            entity_type="licence_journey",
+            entity_id=str(j.id),
+            title=j.ll_number or j.application_number or j.stage.replace("_", " "),
+            subtitle=f"{j.vehicle_category} · {j.stage.replace('_', ' ')}",
+            route="/licences",
+            metadata={"stage": j.stage},
+        )
+        for j in rows
+    ]
+
+
 for _builtin in (
     _search_learners,
     _search_lessons,
     _search_invoices,
+    _search_licences,
     _search_enquiries,
     _search_enrollments,
     _search_vehicles,

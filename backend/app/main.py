@@ -22,6 +22,8 @@ from app.modules import (
     finance,
     fleet,
     garage,
+    learning,
+    licences,
     notifications,
     recovery,
     referrals,
@@ -57,6 +59,8 @@ for router in [
     scheduling_prep.router,
     finance.router,
     compensation.router,
+    learning.router,
+    licences.router,
 ]:
     app.include_router(router, prefix="/api/v1")
 

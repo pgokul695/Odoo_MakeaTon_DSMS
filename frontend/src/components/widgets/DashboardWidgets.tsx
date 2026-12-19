@@ -1025,6 +1025,67 @@ function FinanceOverviewWidget({ school }: { school: ActiveSchoolContext }) {
   );
 }
 
+function LicenceOverviewWidget({ school }: { school: ActiveSchoolContext }) {
+  const [data, setData] = useState<{
+    total_journeys: number;
+    expiring_ll_count: number;
+    first_attempt_pass_rate_pct: number | null;
+  } | null>(null);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let alive = true;
+    api<{
+      total_journeys: number;
+      expiring_ll_count: number;
+      first_attempt_pass_rate_pct: number | null;
+    }>(`/schools/${school.id}/licences/analytics`)
+      .then((res) => {
+        if (!alive) return;
+        setData(res);
+      })
+      .catch((e) => alive && setError((e as Error).message));
+    return () => {
+      alive = false;
+    };
+  }, [school.id]);
+
+  return (
+    <section className="panel grid gap-3 content-start">
+      <SectionHeader
+        title="Licences & driving tests"
+        action={
+          <Link href="/licences" className="text-xs">
+            Manage licences
+          </Link>
+        }
+      />
+      {error && <p className="text-xs text-danger">{error}</p>}
+      {!error && !data && <p className="text-xs text-muted">Loading licences…</p>}
+      {data && (
+        <div className="grid grid-cols-3 gap-3 text-sm">
+          <div>
+            <p className="text-muted text-xs">Active journeys</p>
+            <p className="text-xl font-semibold">{data.total_journeys}</p>
+          </div>
+          <div>
+            <p className="text-muted text-xs">Expiring LL</p>
+            <p className="text-xl font-semibold">{data.expiring_ll_count}</p>
+          </div>
+          <div>
+            <p className="text-muted text-xs">1st-attempt pass</p>
+            <p className="text-xl font-semibold">
+              {data.first_attempt_pass_rate_pct !== null
+                ? `${data.first_attempt_pass_rate_pct}%`
+                : "—"}
+            </p>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
+
 function FleetOverviewWidget({ school }: { school: ActiveSchoolContext }) {
   const [data, setData] = useState<{
     total: number;
@@ -1225,6 +1286,9 @@ export function DashboardWidgetCard({
       )}
       {widgetId === "finance_overview" && (
         <FinanceOverviewWidget school={school} />
+      )}
+      {widgetId === "licence_overview" && (
+        <LicenceOverviewWidget school={school} />
       )}
       {widgetId === "fleet_overview" && (
         <FleetOverviewWidget school={school} />

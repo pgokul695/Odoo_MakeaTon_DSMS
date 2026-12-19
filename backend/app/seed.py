@@ -7,6 +7,7 @@ from app.core.permissions import join
 from app.core.security import audit, now
 from app.db.session import engine
 from app.db.models import (
+    Competency,
     Course,
     CourseActivityRequirement,
     Enquiry,
@@ -22,8 +23,11 @@ from app.db.models import (
     InstructorShift,
     InventoryPart,
     Learner,
+    LicenceJourney,
     MaintenanceRecord,
     Membership,
+    Question,
+    QuestionVersion,
     ReferralCode,
     School,
     SchoolExtension,
@@ -499,6 +503,117 @@ def _seed_phase5_school_data(db: Session, s: School, ids: dict, owner: User) -> 
             )
 
 
+def _seed_phase8_school_data(db: Session, s: School, ids: dict) -> None:
+    if not db.scalar(select(Competency).filter_by(school_id=s.id)):
+        comp_defs = [
+            ("CAR-STEER", "Steering & lane control", "Vehicle Control", "car", True),
+            ("CAR-CLUTCH", "Clutch & gear shifting", "Vehicle Control", "car", True),
+            ("CAR-MIRROR", "Observation & mirror usage", "Road Awareness", "car", True),
+            ("CAR-REVPARK", "Reverse parking", "Manoeuvres", "car", True),
+            ("CAR-HILL", "Hill starts & gradient control", "Manoeuvres", "car", True),
+            ("CAR-SIGNS", "Road sign understanding", "Traffic Rules", "car", False),
+            ("TW-BAL", "Balance & low-speed manoeuvring", "Vehicle Control", "two_wheeler", True),
+            ("TW-BRAKE", "Braking & throttle control", "Vehicle Control", "two_wheeler", True),
+        ]
+        for code, name, cat, vcat, crit in comp_defs:
+            db.add(
+                Competency(
+                    school_id=s.id,
+                    code=code,
+                    name=name,
+                    category=cat,
+                    vehicle_category=vcat,
+                    critical=crit,
+                )
+            )
+
+    if not db.scalar(select(Question).filter_by(school_id=s.id)):
+        q_defs = [
+            (
+                "traffic_signs",
+                "What does an octagonal red road sign indicate?",
+                ["Stop completely before the stop line", "Give way to oncoming traffic", "No entry for motor vehicles", "Speed limit ahead"],
+                0,
+                "An octagonal red sign universally indicates STOP.",
+            ),
+            (
+                "traffic_signs",
+                "What does an inverted triangular sign with a red border signify?",
+                ["Mandatory stop", "Give way / Yield", "School zone ahead", "One-way street"],
+                1,
+                "An inverted triangle with a red border means Give Way.",
+            ),
+            (
+                "traffic_rules",
+                "When overtaking another vehicle on a two-lane road, on which side should you normally overtake in India?",
+                ["Left side", "Right side", "Either side", "Shoulder lane"],
+                1,
+                "In left-hand traffic (India), overtaking is normally done from the right.",
+            ),
+            (
+                "traffic_signals",
+                "What should a driver do when a traffic signal turns amber/yellow?",
+                ["Accelerate to clear the junction", "Stop safely before the stop line unless already too close", "Sound the horn continuously", "Reverse immediately"],
+                1,
+                "Amber warns that the signal is about to turn red; stop safely before the line.",
+            ),
+            (
+                "safe_driving",
+                "Before starting a vehicle from a parked position, what is the first safety check?",
+                ["Check mirrors, blind spots, and signal intent", "Shift directly into second gear", "Flash high-beam headlights", "Turn off hazard lights"],
+                0,
+                "Always check mirrors, blind spots, and signal before moving off.",
+            ),
+            (
+                "road_markings",
+                "What does a continuous solid white or yellow centre line on a road indicate?",
+                ["Overtaking is permitted anytime", "Do not cross or straddle the line to overtake", "Parking zone", "Pedestrian crossing"],
+                1,
+                "A continuous solid centre line prohibits crossing into the opposing lane.",
+            ),
+        ]
+        for cat, prompt, opts, corr, expl in q_defs:
+            q = Question(
+                school_id=s.id,
+                category=cat,
+                difficulty="medium",
+                source_reference="Original Practice Question (CMVR / IRC Road Signs)",
+                is_official_sample=False,
+                current_version=1,
+            )
+            db.add(q)
+            db.flush()
+            db.add(
+                QuestionVersion(
+                    school_id=s.id,
+                    question_id=q.id,
+                    version_number=1,
+                    prompt=prompt,
+                    options=opts,
+                    correct_index=corr,
+                    explanation=expl,
+                )
+            )
+
+    if s.slug == "firstgear" and "arya" in ids and not db.scalar(select(LicenceJourney).filter_by(school_id=s.id)):
+        today = date.today()
+        db.add(
+            LicenceJourney(
+                school_id=s.id,
+                learner_id=ids["arya"],
+                vehicle_category="car",
+                journey_type="existing_ll_to_dl",
+                stage="WAITING_FOR_DL_ELIGIBILITY",
+                ll_number="KL07-2026-0001234",
+                ll_issue_date=today - timedelta(days=20),
+                ll_expiry_date=today + timedelta(days=160),
+                dl_earliest_eligible_date=today + timedelta(days=10),
+                source_type="MANUAL_ENTRY",
+                coordinator_member_id=ids.get("office"),
+            )
+        )
+
+
 def seed(db):
     if settings.app_env not in ("development", "test"):
         raise RuntimeError("Only development and test databases may be seeded")
@@ -518,6 +633,7 @@ def seed(db):
             if owner and "arya" in ids and "isha" in ids and "office" in ids:
                 _seed_phase3_school_data(db, s, ids, owner)
                 _seed_phase5_school_data(db, s, ids, owner)
+                _seed_phase8_school_data(db, s, ids)
             continue
         s = School(
             slug=slug,
@@ -560,6 +676,7 @@ def seed(db):
             audit(db, "guardian.created", g, owner, s.id)
         _seed_phase3_school_data(db, s, ids, owner)
         _seed_phase5_school_data(db, s, ids, owner)
+        _seed_phase8_school_data(db, s, ids)
 
 
 if __name__ == "__main__":

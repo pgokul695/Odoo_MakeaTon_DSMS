@@ -20,6 +20,7 @@ from app.db.models import (
     InventoryPart,
     Invoice,
     LearnerDocument,
+    LicenceJourney,
     Membership,
     Notification,
     ScheduleRecoveryCase,
@@ -563,6 +564,42 @@ def _finance_action_items(db: Session, m: Membership) -> list[ActionItem]:
 
 
 register_action_provider(_finance_action_items)
+
+
+def _learning_and_licence_action_items(
+    db: Session, m: Membership
+) -> list[ActionItem]:
+    if not (roles(db, m) & {"owner", "admin", "office"}):
+        return []
+    today = date.today()
+    soon = today + timedelta(days=30)
+    expiring = db.scalars(
+        select(LicenceJourney)
+        .filter(
+            LicenceJourney.school_id == m.school_id,
+            LicenceJourney.ll_expiry_date.is_not(None),
+            LicenceJourney.ll_expiry_date <= soon,
+        )
+        .order_by(LicenceJourney.ll_expiry_date.asc())
+        .limit(6)
+    ).all()
+    return [
+        ActionItem(
+            id=f"ll_expiry:{j.id}",
+            module="licences",
+            entity_type="licence_journeys",
+            entity_id=str(j.id),
+            priority="high" if j.ll_expiry_date and j.ll_expiry_date < today else "medium",
+            status="expired" if j.ll_expiry_date and j.ll_expiry_date < today else "expiring_soon",
+            title=f"Learner licence {'expired' if j.ll_expiry_date and j.ll_expiry_date < today else 'expiring soon'}",
+            description=f"{j.ll_number or 'LL'} valid upto {j.ll_expiry_date.isoformat() if j.ll_expiry_date else ''}",
+            route="/licences",
+        )
+        for j in expiring
+    ]
+
+
+register_action_provider(_learning_and_licence_action_items)
 
 
 @router.get("/action-items")
