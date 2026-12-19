@@ -1,0 +1,7 @@
+[Unit]
+Description=FirstGear Application Stack
+After=network.target postgresql.service
+Wants=firstgear-morth.service firstgear-backend.service firstgear-worker.service firstgear-frontend.service
+
+[Install]
+WantedBy=multi-user.target

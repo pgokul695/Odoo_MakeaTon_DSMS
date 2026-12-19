@@ -6,7 +6,7 @@ import { useWorkspace } from "../../../components/WorkspaceContext";
 import { DataTable, type DataColumn } from "../../../components/ui/DataTable";
 import { Drawer } from "../../../components/ui/Drawer";
 import { StatusBadge } from "../../../components/ui/StatusBadge";
-import { api } from "../../../lib/api";
+import { API_BASE, api } from "../../../lib/api";
 import { useServerTable } from "../../../lib/useServerTable";
 
 type QueueItem = {
@@ -208,8 +208,7 @@ export default function DocumentsPage() {
     }
   }
 
-  const apiBase =
-    process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api/v1";
+  const apiBase = API_BASE;
 
   return (
     <div className="grid gap-5">

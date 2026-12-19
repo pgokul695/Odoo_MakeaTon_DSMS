@@ -14,6 +14,8 @@ class Settings(BaseSettings):
     access_token_expire_minutes: PositiveInt = 60
     frontend_url: str = "http://localhost:3000"
     trusted_origins_csv: str = ""
+    trusted_hosts_csv: str = ""
+    storage_dir: str = ""
     email_provider: Literal["development", "test", "resend"] = "development"
     resend_api_key: SecretStr = SecretStr("")
     email_from: str = ""
@@ -83,6 +85,18 @@ class Settings(BaseSettings):
             if u.scheme in ("http", "https") and u.netloc and item not in origins:
                 origins.append(item)
         return origins
+
+    @property
+    def trusted_hosts(self) -> list[str]:
+        hosts: list[str] = ["127.0.0.1", "localhost"]
+        parsed = urlsplit(self.frontend_url)
+        if parsed.hostname and parsed.hostname not in hosts:
+            hosts.append(parsed.hostname)
+        for raw in self.trusted_hosts_csv.split(","):
+            h = raw.strip().lower()
+            if h and h not in hosts:
+                hosts.append(h)
+        return hosts
 
 
 settings = Settings(_env_file=".env")

@@ -3,6 +3,7 @@
 import { useParams, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CheckCircle2 } from "lucide-react";
+import { API_BASE } from "../../../../lib/api";
 import { PhoneInput } from "../../../../components/ui/PhoneInput";
 
 type PublicField = {
@@ -78,7 +79,7 @@ export default function PublicInterestFormPage() {
     return ["car", "two_wheeler", "heavy_vehicle"];
   }, [selectedCourse]);
 
-  const apiBase = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api/v1";
+  const apiBase = API_BASE;
 
   useEffect(() => {
     if (!schoolSlug || !formSlug) return;

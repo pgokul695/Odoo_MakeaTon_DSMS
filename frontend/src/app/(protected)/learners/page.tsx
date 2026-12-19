@@ -8,7 +8,7 @@ import { Dialog } from "../../../components/ui/Dialog";
 import { Drawer } from "../../../components/ui/Drawer";
 import { PhoneInput } from "../../../components/ui/PhoneInput";
 import { StatusBadge } from "../../../components/ui/StatusBadge";
-import { Member, api } from "../../../lib/api";
+import { API_BASE, Member, api } from "../../../lib/api";
 import {
   INSTRUCTOR_GENDER_OPTIONS,
   INSTRUCTOR_PREFERENCE_OPTIONS,
@@ -334,8 +334,7 @@ export default function LearnersPage() {
     }
   }
 
-  const apiBase =
-    process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api/v1";
+  const apiBase = API_BASE;
 
   return (
     <div className="grid gap-5">
