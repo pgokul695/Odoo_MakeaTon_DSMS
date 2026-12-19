@@ -1259,6 +1259,12 @@ class SchoolBillingConfig(Tenant, Base):
     require_full_payment_before_training: Mapped[bool] = col(
         default=False, server_default="false"
     )
+    enrollment_approval_policy: Mapped[str] = col(
+        default="manual", server_default="manual"
+    )
+    min_activation_payment_paise: Mapped[int] = col(
+        default=0, server_default="0"
+    )
     installment_policy: Mapped[list] = col(JSON, default=list)
     supported_offline_methods: Mapped[list] = col(
         JSON, default=lambda: ["cash", "external_upi", "bank_transfer"]

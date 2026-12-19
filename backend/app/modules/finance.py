@@ -19,6 +19,7 @@ from app.db.models import (
     CashHandoverItem,
     Enrollment,
     EnrollmentEntitlement,
+    EnrollmentStatusHistory,
     EntitlementAdjustment,
     FinancialAdjustment,
     FinancialJournalEntry,
@@ -337,6 +338,27 @@ def _record_confirmed_payment(
         )
         inv.paid_paise += allocated
         _grant_purchased_entitlements_if_paid(db, inv, recorded_by_member_id)
+        if inv.enrollment_id is not None:
+            enr = db.scalar(
+                select(Enrollment).filter_by(school_id=school_id, id=inv.enrollment_id)
+            )
+            if enr is not None and enr.status == "APPROVED":
+                b_cfg = _get_or_create_billing_config(db, school_id)
+                if payment_satisfies_activation(b_cfg, inv.paid_paise, inv.total_paise):
+                    from app.modules.enrollments import initialize_entitlements
+
+                    enr.status = "ACTIVE"
+                    initialize_entitlements(db, enr)
+                    db.add(
+                        EnrollmentStatusHistory(
+                            school_id=school_id,
+                            enrollment_id=enr.id,
+                            from_status="APPROVED",
+                            to_status="ACTIVE",
+                            changed_by_member_id=recorded_by_member_id,
+                            note=f"Activated automatically upon payment {rcpt_no}",
+                        )
+                    )
 
     clearing_acct = "1010_CASH_ON_HAND" if method == "cash" else "1020_GATEWAY_BANK"
     j_lines: list[tuple[str, int, int]] = [(clearing_acct, amount_paise, 0)]
@@ -397,6 +419,8 @@ class BillingConfigUpdateInput(BaseModel):
     allow_partial_payments: bool | None = None
     min_installment_paise: int | None = Field(None, ge=100)
     require_full_payment_before_training: bool | None = None
+    enrollment_approval_policy: Literal["manual", "auto"] | None = None
+    min_activation_payment_paise: int | None = Field(None, ge=0)
     installment_policy: list[dict] | None = None
     supported_offline_methods: list[str] | None = None
 
@@ -488,11 +512,103 @@ def get_billing_config(school_id: UUID, db: DB, m: Member):
         "allow_partial_payments": cfg.allow_partial_payments,
         "min_installment_paise": cfg.min_installment_paise,
         "require_full_payment_before_training": cfg.require_full_payment_before_training,
+        "enrollment_approval_policy": cfg.enrollment_approval_policy,
+        "min_activation_payment_paise": cfg.min_activation_payment_paise,
         "installment_policy": cfg.installment_policy or [],
         "supported_offline_methods": cfg.supported_offline_methods or [],
         "financial_timezone": cfg.financial_timezone,
         "gateway": gw,
     }
+
+
+def payment_satisfies_activation(
+    cfg: SchoolBillingConfig, paid_paise: int, total_paise: int
+) -> bool:
+    if total_paise <= 0:
+        return True
+    if cfg.require_full_payment_before_training:
+        return paid_paise >= total_paise
+    min_req = int(cfg.min_activation_payment_paise or 0)
+    if min_req > 0:
+        return paid_paise >= min(min_req, total_paise)
+    return True
+
+
+def ensure_enrollment_invoice(
+    db, school_id: UUID, enr: Enrollment, created_by_member_id: UUID
+) -> Invoice | None:
+    idem = f"enr:{enr.id}"
+    existing = db.scalar(
+        select(Invoice).filter(
+            Invoice.school_id == school_id,
+            or_(Invoice.idempotency_key == idem, Invoice.enrollment_id == enr.id),
+            Invoice.document_status != "VOID",
+        )
+    )
+    if existing:
+        return existing
+    if enr.agreed_price_paise <= 0:
+        return None
+    cfg = _get_or_create_billing_config(db, school_id)
+    base_paise = enr.agreed_price_paise
+    tax_bps = cfg.default_tax_rate_bps if cfg.gst_enabled else 0
+    tax_paise = int(round(base_paise * tax_bps / 10000))
+    total = base_paise + tax_paise
+    inv_no = _next_invoice_number(db, school_id)
+    today = date.today()
+    due = today + timedelta(days=cfg.payment_terms_days)
+    inst_plan = [
+        {
+            "label": rule.get("label", f"{int(rule.get('percent', 100))}%"),
+            "amount_paise": int(round(total * int(rule.get("percent", 100)) / 100)),
+        }
+        for rule in (cfg.installment_policy or [])
+    ]
+    inv = Invoice(
+        school_id=school_id,
+        invoice_number=inv_no,
+        learner_id=enr.learner_id,
+        enrollment_id=enr.id,
+        billing_category="course_enrollment",
+        document_status="ISSUED",
+        currency="INR",
+        issue_date=today,
+        due_date=due,
+        subtotal_paise=base_paise,
+        discount_paise=0,
+        tax_paise=tax_paise,
+        govt_fee_paise=0,
+        total_paise=total,
+        installment_plan=inst_plan,
+        idempotency_key=idem,
+        created_by_member_id=created_by_member_id,
+    )
+    db.add(inv)
+    db.flush()
+    course_name = (enr.course_snapshot or {}).get("name", "Driving Course")
+    db.add(
+        InvoiceLineItem(
+            school_id=school_id,
+            invoice_id=inv.id,
+            category="school_training_fee",
+            description=f"{course_name} ({enr.enrollment_code})",
+            quantity=1,
+            unit_amount_paise=base_paise,
+            tax_rate_bps=tax_bps,
+            tax_paise=tax_paise,
+            total_paise=base_paise,
+            is_government_fee=False,
+        )
+    )
+    _post_journal(
+        db,
+        school_id,
+        "invoice",
+        inv.id,
+        f"Invoice {inv_no} issued for enrollment {enr.enrollment_code}",
+        [("1100_ACCOUNTS_RECEIVABLE", total, 0), ("4000_TRAINING_REVENUE", 0, total)],
+    )
+    return inv
 
 
 @router.put("/schools/{school_id}/billing-config")

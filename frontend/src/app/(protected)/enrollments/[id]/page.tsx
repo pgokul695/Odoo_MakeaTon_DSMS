@@ -9,6 +9,7 @@ import {
   type ApplicableAgreement,
 } from "../../../../components/enrollments/AgreementAcknowledgementDialog";
 import { useWorkspace } from "../../../../components/WorkspaceContext";
+import { Dialog } from "../../../../components/ui/Dialog";
 import { RecordWorkspace } from "../../../../components/ui/RecordWorkspace";
 import { StatusBadge } from "../../../../components/ui/StatusBadge";
 import { api } from "../../../../lib/api";
@@ -30,6 +31,26 @@ type EnrollmentDetail = {
   status: string;
   pickup_required: boolean;
   pickup_address: string | null;
+  effective_instructor_preference?: string | null;
+  activation_status?: {
+    ready_for_activation: boolean;
+    blocking_reasons: string[];
+    next_action: { key: string; label: string } | null;
+    documents_count: number;
+    invoice: {
+      id: string;
+      invoice_number: string;
+      total_paise: number;
+      paid_paise: number;
+      outstanding_paise: number;
+      document_status: string;
+    } | null;
+    payment_policy: {
+      enrollment_approval_policy: string;
+      require_full_payment_before_training: boolean;
+      min_activation_payment_paise: number;
+    };
+  };
   applicable_agreement?: ApplicableAgreement;
   agreement: {
     id: string;
@@ -81,6 +102,10 @@ export default function EnrollmentWorkspacePage() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [showAgreeDlg, setShowAgreeDlg] = useState(false);
+  const [showApproveDlg, setShowApproveDlg] = useState(false);
+  const [showRejectDlg, setShowRejectDlg] = useState(false);
+  const [showInfoDlg, setShowInfoDlg] = useState(false);
+  const [actionReason, setActionReason] = useState("");
   const [emailNotice, setEmailNotice] = useState("");
 
   const canApprove = school?.permissions.includes("enrollments.approve");
@@ -111,7 +136,48 @@ export default function EnrollmentWorkspacePage() {
     const t = setTimeout(() => {
       void load();
     }, 0);
-    async function resendAgreementEmail() {
+    async function runApprove() {
+    if (!school || !detail) return;
+    setBusy(true);
+    setError("");
+    try {
+      await api(`/schools/${school.id}/enrollments/${detail.id}/approve`, {
+        note: actionReason.trim() || null,
+      });
+      setActionReason("");
+      setShowApproveDlg(false);
+      await load();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function runRejectOrInfo(kind: "reject" | "request-info") {
+    if (!school || !detail) return;
+    if (actionReason.trim().length < 3) {
+      setError("Please enter a brief reason (at least 3 characters).");
+      return;
+    }
+    setBusy(true);
+    setError("");
+    try {
+      await api(`/schools/${school.id}/enrollments/${detail.id}/${kind}`, {
+        reason: actionReason.trim(),
+      });
+      setActionReason("");
+      setShowRejectDlg(false);
+      setShowInfoDlg(false);
+      await load();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function resendAgreementEmail() {
     if (!school || !detail) return;
     setBusy(true);
     setError("");
@@ -157,6 +223,47 @@ export default function EnrollmentWorkspacePage() {
     }
   }
 
+  async function runApprove() {
+    if (!school || !detail) return;
+    setBusy(true);
+    setError("");
+    try {
+      await api(`/schools/${school.id}/enrollments/${detail.id}/approve`, {
+        note: actionReason.trim() || null,
+      });
+      setActionReason("");
+      setShowApproveDlg(false);
+      await load();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function runRejectOrInfo(kind: "reject" | "request-info") {
+    if (!school || !detail) return;
+    if (actionReason.trim().length < 3) {
+      setError("Please enter a brief reason (at least 3 characters).");
+      return;
+    }
+    setBusy(true);
+    setError("");
+    try {
+      await api(`/schools/${school.id}/enrollments/${detail.id}/${kind}`, {
+        reason: actionReason.trim(),
+      });
+      setActionReason("");
+      setShowRejectDlg(false);
+      setShowInfoDlg(false);
+      await load();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function resendAgreementEmail() {
     if (!school || !detail) return;
     setBusy(true);
@@ -192,15 +299,40 @@ export default function EnrollmentWorkspacePage() {
         identifier={detail?.enrollment_code}
         status={detail?.status}
         primaryAction={
-          detail && canApprove && detail.status === "PENDING_REVIEW" ? (
+          detail && canApprove && detail.status === "PENDING_APPROVAL" ? (
             <button
               type="button"
               className="btn-primary text-xs inline-flex items-center gap-1"
               disabled={busy}
-              onClick={() => void updateStatus("ACTIVE")}
+              onClick={() => {
+                setActionReason("");
+                setShowApproveDlg(true);
+              }}
             >
-              <CheckCircle2 size={14} /> Activate enrollment
+              <CheckCircle2 size={14} /> Approve enrollment
             </button>
+          ) : detail && canApprove && detail.status === "APPROVED" ? (
+            detail.activation_status?.ready_for_activation ? (
+              <button
+                type="button"
+                className="btn-primary text-xs inline-flex items-center gap-1"
+                disabled={busy}
+                onClick={() => void updateStatus("ACTIVE")}
+              >
+                <CheckCircle2 size={14} /> Activate enrollment
+              </button>
+            ) : detail.activation_status?.invoice ? (
+              <Link
+                href={`/finance/invoices/${detail.activation_status.invoice.id}`}
+                className="btn-primary text-xs"
+              >
+                Collect payment
+              </Link>
+            ) : (
+              <Link href="/finance" className="btn-primary text-xs">
+                Open finance
+              </Link>
+            )
           ) : detail ? (
             <Link href={`/learners/${detail.learner_id}`} className="btn-secondary text-xs">
               Open learner workspace
@@ -208,14 +340,44 @@ export default function EnrollmentWorkspacePage() {
           ) : undefined
         }
         secondaryActions={
-          detail && !detail.agreement ? (
-            <button
-              type="button"
-              className="btn-secondary text-xs"
-              onClick={() => setShowAgreeDlg(true)}
-            >
-              Acknowledge agreement
-            </button>
+          detail ? (
+            <>
+              {!detail.agreement ? (
+                <button
+                  type="button"
+                  className="btn-secondary text-xs"
+                  onClick={() => setShowAgreeDlg(true)}
+                >
+                  Acknowledge agreement
+                </button>
+              ) : null}
+              {canApprove && detail.status === "PENDING_APPROVAL" ? (
+                <>
+                  <button
+                    type="button"
+                    className="btn-secondary text-xs"
+                    disabled={busy}
+                    onClick={() => {
+                      setActionReason("");
+                      setShowInfoDlg(true);
+                    }}
+                  >
+                    Request info
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-secondary text-xs text-danger"
+                    disabled={busy}
+                    onClick={() => {
+                      setActionReason("");
+                      setShowRejectDlg(true);
+                    }}
+                  >
+                    Reject
+                  </button>
+                </>
+              ) : null}
+            </>
           ) : undefined
         }
         summary={
@@ -250,6 +412,40 @@ export default function EnrollmentWorkspacePage() {
       >
         {detail && tab === "overview" && (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {detail.activation_status &&
+            !["ACTIVE", "COMPLETED", "CANCELLED", "REJECTED"].includes(detail.status) ? (
+              <section className="panel md:col-span-2 grid gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="text-base font-semibold">Activation requirements</h2>
+                  <StatusBadge
+                    status={
+                      detail.activation_status.ready_for_activation
+                        ? "READY"
+                        : detail.status
+                    }
+                  />
+                </div>
+                {detail.activation_status.blocking_reasons.length > 0 ? (
+                  <ul className="list-disc pl-5 text-sm text-muted grid gap-1">
+                    {detail.activation_status.blocking_reasons.map((r) => (
+                      <li key={r}>{r}</li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="text-sm text-muted">
+                    All prerequisites are satisfied. Ready for activation.
+                  </p>
+                )}
+                {detail.activation_status.invoice ? (
+                  <p className="text-xs text-muted">
+                    Invoice {detail.activation_status.invoice.invoice_number}: paid{" "}
+                    {fmtInr(detail.activation_status.invoice.paid_paise)} of{" "}
+                    {fmtInr(detail.activation_status.invoice.total_paise)} (outstanding{" "}
+                    {fmtInr(detail.activation_status.invoice.outstanding_paise)}).
+                  </p>
+                ) : null}
+              </section>
+            ) : null}
             <section className="panel grid gap-2">
               <h2 className="text-base font-semibold">Course snapshot</h2>
               <p className="text-sm text-muted">
@@ -390,8 +586,170 @@ export default function EnrollmentWorkspacePage() {
           agreedPricePaise={detail.agreed_price_paise}
           applicableAgreement={detail.applicable_agreement}
           userRoles={school.roles ?? []}
+          canApprove={Boolean(canApprove)}
           onSuccess={load}
         />
+      ) : null}
+
+      {detail ? (
+        <>
+          <Dialog
+            open={showApproveDlg}
+            onClose={() => setShowApproveDlg(false)}
+            title="Approve enrollment"
+            description="Review the enrollment summary before approving."
+          >
+            <div className="grid gap-3 text-sm">
+              <div className="rounded-xl border border-border bg-[var(--bg)] p-3 grid gap-1.5 text-xs">
+                <div className="flex justify-between">
+                  <span className="text-muted">Learner</span>
+                  <strong>{detail.learner_name || "Learner"}</strong>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-muted">Course</span>
+                  <strong>{detail.course_snapshot.name}</strong>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-muted">Agreed fee</span>
+                  <strong>{fmtInr(detail.agreed_price_paise)}</strong>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-muted">Agreement</span>
+                  <strong>
+                    {detail.agreement
+                      ? `Signed by ${detail.agreement.signature_name}`
+                      : "Pending"}
+                  </strong>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-muted">Learner documents</span>
+                  <strong>{detail.activation_status?.documents_count ?? 0} uploaded</strong>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-muted">Instructor preference</span>
+                  <strong>
+                    {(detail.effective_instructor_preference || "no_preference").replace(
+                      /_/g,
+                      " ",
+                    )}
+                  </strong>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-muted">Payment policy</span>
+                  <strong>
+                    {detail.activation_status?.payment_policy
+                      .require_full_payment_before_training
+                      ? "Full payment required before training"
+                      : (detail.activation_status?.payment_policy
+                            .min_activation_payment_paise || 0) > 0
+                        ? `Minimum ${fmtInr(
+                            detail.activation_status!.payment_policy
+                              .min_activation_payment_paise,
+                          )} before activation`
+                        : "Training permitted before full payment"}
+                  </strong>
+                </div>
+              </div>
+              <label className="grid gap-1 text-xs">
+                Approval note (optional)
+                <input
+                  value={actionReason}
+                  onChange={(e) => setActionReason(e.target.value)}
+                  placeholder="Optional note for enrollment history"
+                />
+              </label>
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  className="btn-secondary text-xs"
+                  onClick={() => setShowApproveDlg(false)}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className="btn-primary text-xs"
+                  disabled={busy}
+                  onClick={() => void runApprove()}
+                >
+                  {busy ? "Approving…" : "Confirm approval"}
+                </button>
+              </div>
+            </div>
+          </Dialog>
+
+          <Dialog
+            open={showRejectDlg}
+            onClose={() => setShowRejectDlg(false)}
+            title="Reject enrollment"
+            description="Provide a clear reason for rejecting this enrollment."
+          >
+            <div className="grid gap-3 text-sm">
+              <label className="grid gap-1 text-xs">
+                Rejection reason
+                <textarea
+                  rows={3}
+                  value={actionReason}
+                  onChange={(e) => setActionReason(e.target.value)}
+                  placeholder="Explain why this enrollment cannot be approved"
+                />
+              </label>
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  className="btn-secondary text-xs"
+                  onClick={() => setShowRejectDlg(false)}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className="btn-primary text-xs"
+                  disabled={busy || actionReason.trim().length < 3}
+                  onClick={() => void runRejectOrInfo("reject")}
+                >
+                  {busy ? "Saving…" : "Reject enrollment"}
+                </button>
+              </div>
+            </div>
+          </Dialog>
+
+          <Dialog
+            open={showInfoDlg}
+            onClose={() => setShowInfoDlg(false)}
+            title="Request additional information"
+            description="Move enrollment back to Pending Documents and notify the learner."
+          >
+            <div className="grid gap-3 text-sm">
+              <label className="grid gap-1 text-xs">
+                Information required
+                <textarea
+                  rows={3}
+                  value={actionReason}
+                  onChange={(e) => setActionReason(e.target.value)}
+                  placeholder="Describe the documents or details needed"
+                />
+              </label>
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  className="btn-secondary text-xs"
+                  onClick={() => setShowInfoDlg(false)}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className="btn-primary text-xs"
+                  disabled={busy || actionReason.trim().length < 3}
+                  onClick={() => void runRejectOrInfo("request-info")}
+                >
+                  {busy ? "Sending…" : "Send request"}
+                </button>
+              </div>
+            </div>
+          </Dialog>
+        </>
       ) : null}
     </div>
   );

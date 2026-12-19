@@ -4,8 +4,9 @@ from uuid import UUID
 
 from fastapi import APIRouter, Query
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import select
+from sqlalchemy import func, select
 
+from app.core.capabilities import effective_permissions
 from app.core.config import settings as cfg
 from app.core.preferences import (
     InstructorPreference,
@@ -18,6 +19,7 @@ from app.core.security import audit, lock, now, require
 from app.db.models import (
     Course,
     CourseActivityRequirement,
+    LearnerDocument,
     EmailDelivery,
     Enquiry,
     EnquiryStatusHistory,
@@ -28,6 +30,7 @@ from app.db.models import (
     EntitlementAdjustment,
     Guardian,
     Instructor,
+    Invoice,
     Learner,
     Membership,
     School,
@@ -35,6 +38,11 @@ from app.db.models import (
 )
 from app.db.session import DB
 from app.integrations.email import send_transactional_email, sync_resend_delivery_status
+from app.modules.finance import (
+    _get_or_create_billing_config,
+    ensure_enrollment_invoice,
+    payment_satisfies_activation,
+)
 from app.modules.notifications import notify
 
 router = APIRouter(prefix="/schools/{school_id}/enrollments")
@@ -48,10 +56,18 @@ ALLOWED_ENROLLMENT_TRANSITIONS: dict[str, set[str]] = {
     },
     "PENDING_DOCUMENTS": {"PENDING_AGREEMENT", "PENDING_APPROVAL", "CANCELLED"},
     "PENDING_AGREEMENT": {"PENDING_APPROVAL", "CANCELLED"},
-    "PENDING_APPROVAL": {"ACTIVE", "PENDING_DOCUMENTS", "CANCELLED"},
+    "PENDING_APPROVAL": {
+        "APPROVED",
+        "ACTIVE",
+        "PENDING_DOCUMENTS",
+        "REJECTED",
+        "CANCELLED",
+    },
+    "APPROVED": {"ACTIVE", "PENDING_DOCUMENTS", "CANCELLED"},
     "ACTIVE": {"SUSPENDED", "COMPLETED", "CANCELLED"},
     "SUSPENDED": {"ACTIVE", "CANCELLED"},
     "COMPLETED": set(),
+    "REJECTED": set(),
     "CANCELLED": set(),
 }
 
@@ -152,9 +168,11 @@ class EnrollmentUpdate(BaseModel):
         "PENDING_DOCUMENTS",
         "PENDING_AGREEMENT",
         "PENDING_APPROVAL",
+        "APPROVED",
         "ACTIVE",
         "SUSPENDED",
         "COMPLETED",
+        "REJECTED",
         "CANCELLED",
     ] | None = None
     status_note: str | None = Field(None, max_length=300)
@@ -183,6 +201,17 @@ class AgreementAccept(BaseModel):
         "learner_electronic", "parent_electronic", "in_person_recorded"
     ] | None = None
     notes: str | None = Field(None, max_length=500)
+    approve_enrollment: bool = False
+
+
+class ApprovalActionInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    note: str | None = Field(None, max_length=500)
+
+
+class RejectionActionInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    reason: str = Field(min_length=3, max_length=500)
 
 
 @router.get("")
@@ -538,6 +567,7 @@ def get_enrollment(enrollment_id: UUID, db: DB, m: Member):
         .filter_by(school_id=m.school_id, enrollment_id=e.id)
         .order_by(EnrollmentStatusHistory.created.desc())
     ).all()
+    activation_status = _evaluate_activation_readiness(db, e, agreement)
     return {
         "id": str(e.id),
         "enrollment_code": e.enrollment_code,
@@ -560,6 +590,7 @@ def get_enrollment(enrollment_id: UUID, db: DB, m: Member):
             e.instructor_preference, lr.instructor_preference if lr else None
         ),
         "approved_at": e.approved_at,
+        "activation_status": activation_status,
         "notes": e.notes,
         "created": e.created,
         "updated": e.updated,
@@ -649,8 +680,25 @@ def update_enrollment(
                 409,
                 "Enrollment agreement acknowledgement is required before activation",
             )
-            e.approved_by_member_id = m.id
-            e.approved_at = now()
+            inv = ensure_enrollment_invoice(db, m.school_id, e, m.id)
+            b_cfg = _get_or_create_billing_config(db, m.school_id)
+            paid_p = inv.paid_paise if inv else 0
+            total_p = inv.total_paise if inv else e.agreed_price_paise
+            if not payment_satisfies_activation(b_cfg, paid_p, total_p):
+                if b_cfg.require_full_payment_before_training:
+                    require(
+                        False,
+                        409,
+                        "Full payment is required by school policy before activation",
+                    )
+                require(
+                    False,
+                    409,
+                    f"Minimum initial payment of ₹{min(b_cfg.min_activation_payment_paise, total_p) / 100:.0f} is required before activation",
+                )
+            if e.approved_by_member_id is None:
+                e.approved_by_member_id = m.id
+                e.approved_at = now()
             initialize_entitlements(db, e)
 
         old_status = e.status
@@ -779,6 +827,294 @@ def _send_enrollment_confirmation_email(
     )
 
 
+def _can_approve_enrollment(db: DB, m: Member) -> bool:
+    return "enrollments.approve" in effective_permissions(db, m)
+
+
+def _evaluate_activation_readiness(
+    db: DB, e: Enrollment, agreement: EnrollmentAgreement | None
+) -> dict:
+    b_cfg = _get_or_create_billing_config(db, e.school_id)
+    inv = db.scalar(
+        select(Invoice)
+        .filter(
+            Invoice.school_id == e.school_id,
+            Invoice.enrollment_id == e.id,
+            Invoice.document_status != "VOID",
+        )
+        .order_by(Invoice.created.desc())
+    )
+    docs_count = int(
+        db.scalar(
+            select(func.count(LearnerDocument.id)).filter(
+                LearnerDocument.school_id == e.school_id,
+                LearnerDocument.learner_id == e.learner_id,
+            )
+        )
+        or 0
+    )
+    blocking: list[str] = []
+    next_action: dict | None = None
+
+    if agreement is None:
+        blocking.append("Awaiting agreement acknowledgement")
+        next_action = {"key": "acknowledge_agreement", "label": "Acknowledge agreement"}
+
+    is_approved = e.approved_at is not None or e.status in ("APPROVED", "ACTIVE")
+    if not is_approved and e.status not in ("REJECTED", "CANCELLED", "COMPLETED"):
+        blocking.append("Awaiting school approval")
+        if next_action is None:
+            next_action = {"key": "approve_enrollment", "label": "Approve enrollment"}
+
+    paid_p = inv.paid_paise if inv else 0
+    total_p = inv.total_paise if inv else e.agreed_price_paise
+    if e.agreed_price_paise > 0 and not payment_satisfies_activation(b_cfg, paid_p, total_p):
+        if b_cfg.require_full_payment_before_training:
+            blocking.append("Full payment required by school policy")
+        else:
+            min_req = min(int(b_cfg.min_activation_payment_paise or 0), total_p)
+            blocking.append(
+                f"Minimum initial payment of ₹{min_req / 100:,.0f} required"
+            )
+        if next_action is None:
+            next_action = {"key": "collect_payment", "label": "Record or collect payment"}
+
+    if not blocking and e.status not in ("ACTIVE", "COMPLETED", "CANCELLED", "REJECTED"):
+        next_action = {"key": "activate_enrollment", "label": "Activate enrollment"}
+
+    return {
+        "ready_for_activation": len(blocking) == 0,
+        "blocking_reasons": blocking,
+        "next_action": next_action,
+        "documents_count": docs_count,
+        "invoice": {
+            "id": str(inv.id),
+            "invoice_number": inv.invoice_number,
+            "total_paise": inv.total_paise,
+            "paid_paise": inv.paid_paise,
+            "outstanding_paise": max(0, inv.total_paise - inv.paid_paise),
+            "document_status": inv.document_status,
+        }
+        if inv
+        else None,
+        "payment_policy": {
+            "enrollment_approval_policy": b_cfg.enrollment_approval_policy,
+            "require_full_payment_before_training": b_cfg.require_full_payment_before_training,
+            "min_activation_payment_paise": b_cfg.min_activation_payment_paise,
+        },
+    }
+
+
+def _approve_enrollment_tx(
+    db: DB,
+    e: Enrollment,
+    approver: Member,
+    actor: Actor,
+    note: str | None = None,
+) -> tuple[bool, Invoice | None]:
+    agr = db.scalar(
+        select(EnrollmentAgreement).filter_by(
+            school_id=approver.school_id, enrollment_id=e.id
+        )
+    )
+    require(
+        agr is not None,
+        409,
+        "Enrollment agreement acknowledgement is required before approval",
+    )
+    require(
+        e.status in ("PENDING_APPROVAL", "PENDING_AGREEMENT", "PENDING_DOCUMENTS", "DRAFT"),
+        409,
+        f"Enrollment in status {e.status} cannot be approved",
+    )
+    old_status = e.status
+    e.approved_by_member_id = approver.id
+    e.approved_at = now()
+    inv = ensure_enrollment_invoice(db, approver.school_id, e, approver.id)
+    b_cfg = _get_or_create_billing_config(db, approver.school_id)
+    paid_p = inv.paid_paise if inv else 0
+    total_p = inv.total_paise if inv else e.agreed_price_paise
+    activated = payment_satisfies_activation(b_cfg, paid_p, total_p)
+
+    target_status = "ACTIVE" if activated else "APPROVED"
+    e.status = target_status
+    if activated:
+        initialize_entitlements(db, e)
+
+    db.add(
+        EnrollmentStatusHistory(
+            school_id=approver.school_id,
+            enrollment_id=e.id,
+            from_status=old_status,
+            to_status=target_status,
+            changed_by_member_id=approver.id,
+            note=note
+            or (
+                "Enrollment approved and activated"
+                if activated
+                else "Enrollment approved; awaiting required payment before activation"
+            ),
+        )
+    )
+    audit(
+        db,
+        "enrollment.approved",
+        e,
+        actor,
+        approver.school_id,
+        from_status=old_status,
+        to_status=target_status,
+        activated=activated,
+    )
+    if activated:
+        audit(
+            db,
+            "enrollment.active",
+            e,
+            actor,
+            approver.school_id,
+            from_status=old_status,
+            to_status="ACTIVE",
+        )
+    target_member = member(db, approver.school_id, e.learner_id)
+    notify(
+        db,
+        target_member.user_id,
+        "enrollment.active" if activated else "enrollment.approved",
+        "Enrollment Active" if activated else "Enrollment Approved",
+        f"Enrollment {e.enrollment_code} is now {'active' if activated else 'approved'}.",
+        school_id=approver.school_id,
+        route=f"/enrollments/{e.id}",
+        entity_type="enrollments",
+        entity_id=e.id,
+    )
+    return activated, inv
+
+
+@router.post("/{enrollment_id}/approve")
+def approve_enrollment(
+    enrollment_id: UUID,
+    data: ApprovalActionInput,
+    db: DB,
+    m: Member,
+    actor: Actor,
+):
+    require(
+        _can_approve_enrollment(db, m),
+        403,
+        "Only authorized owners or administrators can approve enrollments",
+    )
+    e = _get_scoped_enrollment(db, m, enrollment_id)
+    activated, inv = _approve_enrollment_tx(db, e, m, actor, data.note)
+    db.commit()
+    if activated:
+        _send_enrollment_confirmation_email(db, e)
+    return {
+        "ok": True,
+        "status": e.status,
+        "activated": activated,
+        "invoice_id": str(inv.id) if inv else None,
+    }
+
+
+@router.post("/{enrollment_id}/reject")
+def reject_enrollment(
+    enrollment_id: UUID,
+    data: RejectionActionInput,
+    db: DB,
+    m: Member,
+    actor: Actor,
+):
+    require(
+        _can_approve_enrollment(db, m),
+        403,
+        "Only authorized owners or administrators can reject enrollments",
+    )
+    e = _get_scoped_enrollment(db, m, enrollment_id)
+    require(
+        e.status in ("PENDING_APPROVAL", "APPROVED", "PENDING_DOCUMENTS", "PENDING_AGREEMENT", "DRAFT"),
+        409,
+        f"Enrollment in status {e.status} cannot be rejected",
+    )
+    old_status = e.status
+    e.status = "REJECTED"
+    reason = data.reason.strip()
+    db.add(
+        EnrollmentStatusHistory(
+            school_id=m.school_id,
+            enrollment_id=e.id,
+            from_status=old_status,
+            to_status="REJECTED",
+            changed_by_member_id=m.id,
+            note=f"Rejected: {reason}",
+        )
+    )
+    audit(db, "enrollment.rejected", e, actor, m.school_id, reason=reason)
+    target_member = member(db, m.school_id, e.learner_id)
+    notify(
+        db,
+        target_member.user_id,
+        "enrollment.rejected",
+        "Enrollment Not Approved",
+        f"Enrollment {e.enrollment_code} was not approved: {reason}",
+        school_id=m.school_id,
+        route=f"/enrollments/{e.id}",
+        entity_type="enrollments",
+        entity_id=e.id,
+    )
+    db.commit()
+    return {"ok": True, "status": e.status}
+
+
+@router.post("/{enrollment_id}/request-info")
+def request_enrollment_info(
+    enrollment_id: UUID,
+    data: RejectionActionInput,
+    db: DB,
+    m: Member,
+    actor: Actor,
+):
+    require(
+        _can_approve_enrollment(db, m),
+        403,
+        "Only authorized owners or administrators can request additional information",
+    )
+    e = _get_scoped_enrollment(db, m, enrollment_id)
+    require(
+        e.status in ("PENDING_APPROVAL", "APPROVED"),
+        409,
+        f"Cannot request additional information from status {e.status}",
+    )
+    old_status = e.status
+    e.status = "PENDING_DOCUMENTS"
+    reason = data.reason.strip()
+    db.add(
+        EnrollmentStatusHistory(
+            school_id=m.school_id,
+            enrollment_id=e.id,
+            from_status=old_status,
+            to_status="PENDING_DOCUMENTS",
+            changed_by_member_id=m.id,
+            note=f"Additional information requested: {reason}",
+        )
+    )
+    audit(db, "enrollment.info_requested", e, actor, m.school_id, reason=reason)
+    target_member = member(db, m.school_id, e.learner_id)
+    notify(
+        db,
+        target_member.user_id,
+        "enrollment.info_requested",
+        "Additional Information Requested",
+        f"Action needed for enrollment {e.enrollment_code}: {reason}",
+        school_id=m.school_id,
+        route=f"/enrollments/{e.id}",
+        entity_type="enrollments",
+        entity_id=e.id,
+    )
+    db.commit()
+    return {"ok": True, "status": e.status}
+
+
 @router.post("/{enrollment_id}/agreement", status_code=201)
 def accept_agreement(
     enrollment_id: UUID,
@@ -801,6 +1137,12 @@ def accept_agreement(
     require(bool(signer_name), 422, "Enter the signer's name.")
 
     e = _get_scoped_enrollment(db, m, enrollment_id)
+    if data.approve_enrollment:
+        require(
+            _can_approve_enrollment(db, m),
+            403,
+            "Only authorized owners or administrators can approve enrollments",
+        )
     r = roles(db, m)
     is_staff = bool(r & {"owner", "admin", "office"})
     is_parent = "parent" in r and db.scalar(
@@ -922,11 +1264,30 @@ def accept_agreement(
         acknowledgement_method=method,
         recorded_by_user_id=str(actor.id),
     )
+    db.flush()
+    b_cfg = _get_or_create_billing_config(db, m.school_id)
+    auto_approve = b_cfg.enrollment_approval_policy == "auto"
+    activated = False
+    if data.approve_enrollment or auto_approve:
+        activated, _ = _approve_enrollment_tx(
+            db,
+            e,
+            m,
+            actor,
+            note=(
+                "Approved with agreement acknowledgement"
+                if data.approve_enrollment
+                else "Automatically approved per school approval policy"
+            ),
+        )
     db.commit()
     delivery = _send_enrollment_agreement_email(db, e, agr)
+    if activated:
+        _send_enrollment_confirmation_email(db, e)
     return {
         "id": str(agr.id),
         "status": e.status,
+        "activated": activated,
         "agreement_version": agr.agreement_version,
         "signature_name": agr.signature_name,
         "signer_relationship": data.signer_relationship,

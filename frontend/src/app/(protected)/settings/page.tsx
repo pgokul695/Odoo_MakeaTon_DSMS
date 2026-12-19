@@ -1,10 +1,10 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { RotateCcw } from "lucide-react";
 import ThemeSwitcher from "../../../app/theme";
 import { useWorkspace } from "../../../components/WorkspaceContext";
 import { Dialog } from "../../../components/ui/Dialog";
-import { Density, ReducedMotionPref } from "../../../lib/api";
+import { api, Density, ReducedMotionPref } from "../../../lib/api";
 import { getAuthorizedEntries } from "../../../lib/registry";
 
 export default function SettingsPage() {
@@ -12,6 +12,41 @@ export default function SettingsPage() {
   const [confirmReset, setConfirmReset] = useState(false);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
+  const [policySaving, setPolicySaving] = useState(false);
+  const [schoolPolicy, setSchoolPolicy] = useState<{
+    enrollment_approval_policy: "manual" | "auto";
+    require_full_payment_before_training: boolean;
+    min_activation_payment_paise: number;
+  } | null>(null);
+
+  const schoolId = workspace?.active_school?.id;
+  const canManagePolicy = Boolean(
+    workspace?.active_school?.permissions.includes("finance.manage"),
+  );
+
+  useEffect(() => {
+    if (!schoolId || !canManagePolicy) return;
+    let alive = true;
+    api<{
+      enrollment_approval_policy?: "manual" | "auto";
+      require_full_payment_before_training?: boolean;
+      min_activation_payment_paise?: number;
+    }>(`/schools/${schoolId}/billing-config`)
+      .then((cfg) => {
+        if (!alive) return;
+        setSchoolPolicy({
+          enrollment_approval_policy: cfg.enrollment_approval_policy || "manual",
+          require_full_payment_before_training: Boolean(
+            cfg.require_full_payment_before_training,
+          ),
+          min_activation_payment_paise: Number(cfg.min_activation_payment_paise || 0),
+        });
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [schoolId, canManagePolicy]);
 
   if (!workspace || !workspace.active_school) return null;
 
@@ -30,6 +65,23 @@ export default function SettingsPage() {
       setNotice(msg);
     } catch (e) {
       setError((e as Error).message);
+    }
+  }
+
+  async function saveSchoolPolicy(patch: Partial<NonNullable<typeof schoolPolicy>>) {
+    if (!school || !schoolPolicy) return;
+    const next = { ...schoolPolicy, ...patch };
+    setSchoolPolicy(next);
+    setPolicySaving(true);
+    setError("");
+    setNotice("");
+    try {
+      await api(`/schools/${school.id}/billing-config`, patch, "PUT");
+      setNotice("Enrollment and training policy updated.");
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setPolicySaving(false);
     }
   }
 
@@ -190,6 +242,60 @@ export default function SettingsPage() {
           </button>
         </div>
       </section>
+
+      {canManagePolicy && schoolPolicy ? (
+        <section className="panel grid gap-4">
+          <h2>{school.name} enrollment &amp; training policy</h2>
+          <label className="grid gap-1 max-w-sm text-sm">
+            Enrollment approval policy
+            <select
+              disabled={policySaving}
+              value={schoolPolicy.enrollment_approval_policy}
+              onChange={(e) =>
+                void saveSchoolPolicy({
+                  enrollment_approval_policy: e.target.value as "manual" | "auto",
+                })
+              }
+            >
+              <option value="manual">Manual approval required</option>
+              <option value="auto">
+                Automatic approval after agreement acknowledgement
+              </option>
+            </select>
+          </label>
+          <label className="flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              disabled={policySaving}
+              checked={schoolPolicy.require_full_payment_before_training}
+              onChange={(e) =>
+                void saveSchoolPolicy({
+                  require_full_payment_before_training: e.target.checked,
+                })
+              }
+            />
+            Require full payment before activating training
+          </label>
+          {!schoolPolicy.require_full_payment_before_training ? (
+            <label className="grid gap-1 max-w-xs text-sm">
+              Minimum initial payment before activation (₹)
+              <input
+                type="number"
+                min={0}
+                step={100}
+                disabled={policySaving}
+                value={Math.round(schoolPolicy.min_activation_payment_paise / 100)}
+                onChange={(e) => {
+                  const rupees = Math.max(0, Number(e.target.value || 0));
+                  void saveSchoolPolicy({
+                    min_activation_payment_paise: Math.round(rupees * 100),
+                  });
+                }}
+              />
+            </label>
+          ) : null}
+        </section>
+      ) : null}
 
       <Dialog
         open={confirmReset}

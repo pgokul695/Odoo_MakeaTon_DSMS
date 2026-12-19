@@ -29,6 +29,7 @@ export function AgreementAcknowledgementDialog({
   agreedPricePaise,
   applicableAgreement,
   userRoles,
+  canApprove = false,
   onSuccess,
 }: {
   open: boolean;
@@ -40,6 +41,7 @@ export function AgreementAcknowledgementDialog({
   agreedPricePaise: number;
   applicableAgreement: ApplicableAgreement;
   userRoles: string[];
+  canApprove?: boolean;
   onSuccess: () => Promise<void> | void;
 }) {
   const roleSet = new Set(userRoles);
@@ -66,8 +68,7 @@ export function AgreementAcknowledgementDialog({
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
 
-  async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault();
+  async function submitWithMode(approve: boolean) {
     setErr("");
     if (!signerName.trim()) {
       setErr("Enter the signer's name.");
@@ -86,6 +87,7 @@ export function AgreementAcknowledgementDialog({
         signer_relationship: relationship,
         acknowledgement_method: method,
         notes: notes.trim() || null,
+        approve_enrollment: approve,
       });
       setSignerName("");
       setAcceptedTerms(false);
@@ -97,6 +99,11 @@ export function AgreementAcknowledgementDialog({
     } finally {
       setBusy(false);
     }
+  }
+
+  function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    void submitWithMode(false);
   }
 
   return (
@@ -229,7 +236,7 @@ export function AgreementAcknowledgementDialog({
           </span>
         </label>
 
-        <div className="flex justify-end gap-2 pt-1">
+        <div className="flex flex-wrap justify-end gap-2 pt-1">
           <button
             type="button"
             className="btn-secondary text-xs"
@@ -239,11 +246,21 @@ export function AgreementAcknowledgementDialog({
           </button>
           <button
             type="submit"
-            className="btn-primary text-xs"
+            className={canApprove && method === "in_person_recorded" ? "btn-secondary text-xs" : "btn-primary text-xs"}
             disabled={busy || !signerName.trim() || !acceptedTerms}
           >
             {busy ? "Saving…" : "Save acknowledgement"}
           </button>
+          {canApprove && method === "in_person_recorded" ? (
+            <button
+              type="button"
+              className="btn-primary text-xs"
+              disabled={busy || !signerName.trim() || !acceptedTerms}
+              onClick={() => void submitWithMode(true)}
+            >
+              {busy ? "Saving…" : "Save & approve enrollment"}
+            </button>
+          ) : null}
         </div>
       </form>
     </Dialog>
