@@ -84,7 +84,7 @@ export default function ThemeSwitcher({
       <div
         aria-label="Appearance"
         role="group"
-        className="flex rounded-full border border-border bg-surface p-0.5"
+        className="inline-flex items-center gap-1 rounded-full border border-border bg-[var(--card)] p-1 shadow-xs"
       >
         {(
           [
@@ -100,7 +100,7 @@ export default function ThemeSwitcher({
             aria-label={mode + " theme"}
             aria-pressed={choice === mode}
             disabled={busy}
-            className="grid place-items-center size-11 text-muted rounded-full hover:text-primary aria-pressed:bg-primary/10 aria-pressed:text-primary"
+            className="grid place-items-center size-8 rounded-full text-muted hover:text-foreground aria-pressed:bg-primary aria-pressed:text-[var(--on-primary)] aria-pressed:shadow-xs"
             onClick={async () => {
               wait(true);
               fail("");
@@ -115,7 +115,7 @@ export default function ThemeSwitcher({
               }
             }}
           >
-            <Icon size={18} />
+            <Icon size={16} />
           </button>
         ))}
       </div>

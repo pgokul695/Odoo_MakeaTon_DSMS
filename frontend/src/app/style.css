@@ -1,13 +1,20 @@
 @import "tailwindcss";
 @theme inline {
+  --ease-shared: cubic-bezier(0.22, 1, 0.36, 1);
   --color-background: var(--background);
   --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-elevated: var(--card-elevated);
+  --color-glass: var(--glass);
   --color-primary: var(--primary);
   --color-secondary: var(--secondary);
   --color-accent: var(--accent);
+  --color-accent-2: var(--accent-2);
   --color-muted: var(--muted);
+  --color-faint: var(--faint-foreground);
   --color-surface: var(--surface);
   --color-border: var(--border);
+  --color-border-accent: var(--border-accent);
   --color-input: var(--input);
   --color-ring: var(--ring);
   --color-success: var(--success);
@@ -20,45 +27,95 @@
 :root {
   color-scheme: light;
   --background: #eef2f7;
+  --bg-gradient-start: #eef2f7;
+  --bg-gradient-mid: #e9eff7;
+  --bg-gradient-end: #f4f8fc;
   --foreground: #0c2a4d;
-  --surface: #fff;
-  --secondary: #f4f8fc;
+  --card: #ffffff;
+  --card-elevated: #f4f8fc;
+  --glass: rgba(255, 255, 255, 0.78);
+  --surface: var(--card);
+  --secondary: var(--card-elevated);
   --border: #cbd6e4;
+  --border-accent: rgba(29, 86, 184, 0.28);
   --muted: #4f6280;
+  --faint-foreground: #6b7c96;
   --primary: #1d56b8;
   --hover: #164696;
-  --on-primary: #fff;
+  --on-primary: #ffffff;
   --accent: #007956;
+  --accent-2: #007956;
   --warning: #a84a00;
   --error: #c8284f;
+  --scrim: rgba(12, 42, 77, 0.4);
+  --glow-primary: color-mix(in srgb, var(--primary) 16%, transparent);
+  --blur-surface: 14px;
 }
 :root[data-theme="dark"] {
   color-scheme: dark;
   --background: #07162b;
+  --bg-gradient-start: #07162b;
+  --bg-gradient-mid: #08192f;
+  --bg-gradient-end: #061226;
   --foreground: #e4ecf7;
-  --surface: #0c2140;
-  --secondary: #10294d;
+  --card: #0c2140;
+  --card-elevated: #10294d;
+  --glass: rgba(12, 33, 64, 0.72);
+  --surface: var(--card);
+  --secondary: var(--card-elevated);
   --border: #1c3558;
+  --border-accent: rgba(111, 168, 240, 0.28);
   --muted: #8fa5c4;
+  --faint-foreground: #6a82a6;
   --primary: #6fa8f0;
   --hover: #8cbbf5;
   --on-primary: #07162b;
   --accent: #00d294;
+  --accent-2: #00d294;
   --warning: #fcbb00;
   --error: #ff6b8a;
+  --scrim: rgba(2, 8, 18, 0.66);
+  --glow-primary: color-mix(in srgb, var(--primary) 20%, transparent);
+  --blur-surface: 14px;
 }
 :root {
   --info: var(--primary);
   --ring: var(--primary);
-  --input: var(--surface);
+  --input: var(--card);
   --success: var(--accent);
   --control: color-mix(in srgb, var(--muted) 76%, var(--border));
 }
 body {
-  background: var(--background);
+  background-color: var(--background);
+  background-image: linear-gradient(
+    180deg,
+    var(--bg-gradient-start),
+    var(--bg-gradient-mid),
+    var(--bg-gradient-end)
+  );
   color: var(--foreground);
   font-family: "Inter Variable", sans-serif;
   overflow-wrap: anywhere;
+  -webkit-font-smoothing: antialiased;
+}
+::selection {
+  background: var(--primary);
+  color: var(--on-primary);
+}
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+}
+@media (prefers-contrast: more) {
+  :root,
+  :root[data-theme="light"] {
+    --border: #7094cc;
+    --muted: #1c324c;
+  }
+  :root[data-theme="dark"] {
+    --border: #4d75af;
+    --muted: #b9d1f0;
+  }
 }
 h1,
 h2,
@@ -165,10 +222,37 @@ select:hover {
   color: var(--success);
 }
 .panel {
-  background: var(--surface);
+  background: var(--card);
   border: 1px solid var(--border);
   border-radius: 16px;
   padding: 1.3rem;
+}
+.nav-glass {
+  background: var(--glass);
+}
+@supports (backdrop-filter: blur(1px)) {
+  .nav-glass {
+    backdrop-filter: blur(var(--blur-surface));
+  }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .nav-glass {
+    background: var(--card);
+    backdrop-filter: none;
+  }
+}
+.glow-hover {
+  transition:
+    background-color 220ms var(--ease-shared),
+    border-color 220ms var(--ease-shared),
+    box-shadow 220ms var(--ease-shared);
+}
+@media (hover: hover) and (pointer: fine) {
+  .glow-hover:hover {
+    background-color: var(--card-elevated);
+    border-color: var(--border-accent);
+    box-shadow: 0 8px 24px color-mix(in srgb, var(--background) 28%, transparent);
+  }
 }
 .auth {
   padding: clamp(1.25rem, 5vw, 2.25rem);

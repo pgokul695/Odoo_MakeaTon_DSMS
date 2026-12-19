@@ -5,7 +5,9 @@ import { useRouter } from "next/navigation";
 import {
   ArrowDown,
   ArrowUp,
+  ArrowUpRight,
   CheckCheck,
+  CheckCircle2,
   Pin,
   PinOff,
   RotateCcw,
@@ -58,6 +60,29 @@ class WidgetErrorBoundary extends React.Component<
   }
 }
 
+function SectionHeader({
+  title,
+  action,
+}: {
+  title: string;
+  action?: React.ReactNode;
+}) {
+  return (
+    <div className="flex items-center justify-between gap-3 mb-3">
+      <div className="flex items-center gap-3 min-w-0">
+        <h2 className="text-base font-semibold tracking-tight text-foreground truncate">
+          {title}
+        </h2>
+        <div
+          className="hidden sm:block h-px w-10 bg-[var(--border-accent)]"
+          aria-hidden
+        />
+      </div>
+      {action}
+    </div>
+  );
+}
+
 function QuickLinksWidget({ school }: { school: ActiveSchoolContext }) {
   const router = useRouter();
   const {
@@ -96,30 +121,27 @@ function QuickLinksWidget({ school }: { school: ActiveSchoolContext }) {
   }
 
   return (
-    <section className="panel md:col-span-2 grid gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h3>Quick links</h3>
-          <p className="text-xs text-muted">
-            One-click access to your permitted actions
-          </p>
-        </div>
+    <section aria-label="Quick actions" className="grid gap-2.5">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-xs font-semibold uppercase tracking-wider text-[var(--faint-foreground)]">
+          Quick actions
+        </span>
         <button
           type="button"
-          className="action flex items-center gap-1.5 min-h-11 px-2"
+          className="inline-flex items-center gap-1.5 text-xs font-semibold text-muted hover:text-primary min-h-9 px-2 rounded-lg"
           onClick={() => setEditing(true)}
         >
-          <SlidersHorizontal size={15} aria-hidden />
+          <SlidersHorizontal size={13} aria-hidden />
           Customize
         </button>
       </div>
 
       {activeIds.length === 0 ? (
         <p className="text-sm text-muted">
-          No quick links pinned. Open Customize to pin available actions.
+          No quick actions pinned. Use Customize to pin frequent destinations.
         </p>
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="flex flex-wrap gap-2.5">
           {activeIds.map((id) => {
             const entry = availableMap.get(id);
             if (!entry) return null;
@@ -128,19 +150,12 @@ function QuickLinksWidget({ school }: { school: ActiveSchoolContext }) {
                 key={entry.id}
                 type="button"
                 onClick={() => runEntry(entry)}
-                className="flex items-start gap-3 p-3.5 rounded-xl border border-border bg-secondary hover:border-primary text-left min-h-14"
+                className="glow-hover inline-flex items-center gap-2 rounded-full border border-border bg-[var(--card)] px-4 min-h-11 text-sm font-semibold text-foreground"
               >
-                <span className="text-primary mt-0.5 shrink-0">
-                  <RegistryIcon id={entry.icon} size={19} />
+                <span className="text-primary shrink-0">
+                  <RegistryIcon id={entry.icon} size={16} />
                 </span>
-                <span className="min-w-0">
-                  <span className="block font-semibold text-sm truncate">
-                    {entry.label}
-                  </span>
-                  <span className="block text-xs text-muted line-clamp-1">
-                    {entry.description}
-                  </span>
-                </span>
+                <span>{entry.label}</span>
               </button>
             );
           })}
@@ -149,8 +164,8 @@ function QuickLinksWidget({ school }: { school: ActiveSchoolContext }) {
 
       <Drawer
         open={editing}
-        title="Customize quick links"
-        description="Pin, unpin, or reorder quick links for this school."
+        title="Customize quick actions"
+        description="Pin, unpin, or reorder shortcuts for this school."
         onClose={() => setEditing(false)}
       >
         <div className="grid gap-4">
@@ -162,7 +177,7 @@ function QuickLinksWidget({ school }: { school: ActiveSchoolContext }) {
               return (
                 <div
                   key={id}
-                  className="flex items-center justify-between gap-2 p-2.5 rounded-xl border border-border bg-secondary"
+                  className="flex items-center justify-between gap-2 p-2.5 rounded-xl border border-border bg-[var(--card-elevated)]"
                 >
                   <div className="flex items-center gap-2 min-w-0">
                     <RegistryIcon id={entry.icon} size={17} />
@@ -175,7 +190,7 @@ function QuickLinksWidget({ school }: { school: ActiveSchoolContext }) {
                       type="button"
                       aria-label={`Move ${entry.label} up`}
                       disabled={saving || index === 0}
-                      className="grid place-items-center size-9 rounded-lg hover:bg-surface"
+                      className="grid place-items-center size-9 rounded-lg hover:bg-[var(--card)]"
                       onClick={() => {
                         const copy = [...activeIds];
                         [copy[index - 1], copy[index]] = [
@@ -191,7 +206,7 @@ function QuickLinksWidget({ school }: { school: ActiveSchoolContext }) {
                       type="button"
                       aria-label={`Move ${entry.label} down`}
                       disabled={saving || index === activeIds.length - 1}
-                      className="grid place-items-center size-9 rounded-lg hover:bg-surface"
+                      className="grid place-items-center size-9 rounded-lg hover:bg-[var(--card)]"
                       onClick={() => {
                         const copy = [...activeIds];
                         [copy[index + 1], copy[index]] = [
@@ -279,38 +294,79 @@ function ActionCentreWidget({ school }: { school: ActiveSchoolContext }) {
     };
   }, [school.id]);
 
-  return (
-    <section className="panel grid gap-3 content-start">
-      <div className="flex items-center justify-between gap-2">
-        <h3>Action centre</h3>
-        <Link href="/notifications" className="text-xs">
-          View all
-        </Link>
-      </div>
-      {error ? (
+  if (error) {
+    return (
+      <section>
+        <SectionHeader title="Action centre" />
         <p role="alert">{error}</p>
-      ) : items === null ? (
+      </section>
+    );
+  }
+
+  if (items === null) {
+    return (
+      <section>
+        <SectionHeader title="Action centre" />
         <p className="text-sm text-muted">Checking unresolved tasks…</p>
-      ) : items.length === 0 ? (
-        <p className="text-sm text-muted">
-          No unresolved operational items require your attention right now.
-        </p>
-      ) : (
-        <div className="grid gap-2">
-          {items.slice(0, 4).map((item) => (
-            <Link
-              key={item.id}
-              href={item.route}
-              className="p-3 rounded-xl border border-border bg-secondary hover:border-primary no-underline"
-            >
-              <div className="font-semibold text-sm text-foreground">
+      </section>
+    );
+  }
+
+  if (items.length === 0) {
+    return (
+      <section
+        aria-label="Action centre"
+        className="flex items-center justify-between gap-3 rounded-xl border border-border bg-[var(--card)] px-4 py-3"
+      >
+        <div className="flex items-center gap-2.5 min-w-0">
+          <CheckCircle2
+            size={18}
+            className="text-[var(--accent-2)] shrink-0"
+            aria-hidden
+          />
+          <p className="text-sm text-foreground">
+            <strong className="font-semibold">You&apos;re all caught up.</strong>{" "}
+            <span className="text-muted">
+              No unresolved operational items require attention.
+            </span>
+          </p>
+        </div>
+        <Link href="/notifications" className="text-xs shrink-0">
+          History
+        </Link>
+      </section>
+    );
+  }
+
+  return (
+    <section>
+      <SectionHeader
+        title="Needs attention"
+        action={
+          <Link href="/notifications" className="text-xs">
+            View all
+          </Link>
+        }
+      />
+      <div className="divide-y divide-border rounded-2xl border border-border bg-[var(--card)] overflow-hidden">
+        {items.slice(0, 5).map((item) => (
+          <Link
+            key={item.id}
+            href={item.route}
+            className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-[var(--card-elevated)] no-underline"
+          >
+            <div className="min-w-0">
+              <div className="font-semibold text-sm text-foreground truncate">
                 {item.title}
               </div>
-              <div className="text-xs text-muted">{item.description}</div>
-            </Link>
-          ))}
-        </div>
-      )}
+              <div className="text-xs text-muted truncate">
+                {item.description}
+              </div>
+            </div>
+            <ArrowUpRight size={16} className="text-muted shrink-0" aria-hidden />
+          </Link>
+        ))}
+      </div>
     </section>
   );
 }
@@ -347,36 +403,52 @@ function NotificationsSummaryWidget({
   }
 
   return (
-    <section className="panel grid gap-3 content-start">
-      <div className="flex items-center justify-between gap-2">
-        <h3>Recent notifications</h3>
-        <Link href="/notifications" className="text-xs">
-          Open inbox
-        </Link>
-      </div>
+    <section>
+      <SectionHeader
+        title="Recent updates"
+        action={
+          <Link href="/notifications" className="text-xs">
+            Open inbox
+          </Link>
+        }
+      />
       {error ? (
         <p role="alert">{error}</p>
       ) : items === null ? (
         <p className="text-sm text-muted">Loading notifications…</p>
       ) : items.length === 0 ? (
-        <p className="text-sm text-muted">You are all caught up.</p>
+        <p className="text-sm text-muted py-2">
+          No recent notifications for {school.name}.
+        </p>
       ) : (
-        <div className="grid gap-2">
-          {items.slice(0, 4).map((n) => (
+        <div className="divide-y divide-border rounded-2xl border border-border bg-[var(--card)]">
+          {items.slice(0, 5).map((n) => (
             <div
               key={n.id}
-              className="flex items-start justify-between gap-2 p-2.5 rounded-xl border border-border bg-secondary"
+              className="flex items-start justify-between gap-3 px-4 py-3"
             >
               <div className="min-w-0">
-                <div className="text-sm font-semibold truncate">{n.title}</div>
-                <div className="text-xs text-muted line-clamp-2">{n.body}</div>
+                <div className="flex items-center gap-2">
+                  {!n.read_at && (
+                    <span
+                      className="size-2 rounded-full bg-[var(--accent-2)] shrink-0"
+                      aria-label="Unread"
+                    />
+                  )}
+                  <span className="text-sm font-semibold truncate">
+                    {n.title}
+                  </span>
+                </div>
+                <p className="text-xs text-muted line-clamp-1 mt-0.5">
+                  {n.body}
+                </p>
               </div>
               {!n.read_at && (
                 <button
                   type="button"
                   title="Mark as read"
                   aria-label={`Mark ${n.title} as read`}
-                  className="grid place-items-center size-8 rounded-lg text-primary hover:bg-surface shrink-0"
+                  className="grid place-items-center size-8 rounded-lg text-primary hover:bg-[var(--card-elevated)] shrink-0"
                   onClick={() => readOne(n.id)}
                 >
                   <CheckCheck size={15} />
@@ -423,29 +495,41 @@ function UserManagementSummaryWidget({
   }, [school.id]);
 
   return (
-    <section className="panel grid gap-3 content-start">
-      <div className="flex items-center justify-between gap-2">
-        <h3>School directory</h3>
-        <Link href="/users" className="text-xs">
-          Manage users
-        </Link>
-      </div>
+    <section>
+      <SectionHeader
+        title="School directory"
+        action={
+          <Link href="/users" className="text-xs">
+            Manage users
+          </Link>
+        }
+      />
       {error ? (
         <p role="alert">{error}</p>
       ) : !counts ? (
         <p className="text-sm text-muted">Loading directory summary…</p>
       ) : (
         <div className="grid grid-cols-2 gap-3">
-          <div className="p-3 rounded-xl bg-secondary border border-border">
-            <div className="text-2xl font-bold">{counts.activeMembers}</div>
-            <div className="text-xs text-muted">
+          <Link
+            href="/users"
+            className="glow-hover rounded-2xl border border-border bg-[var(--card)] p-4 no-underline text-foreground"
+          >
+            <div className="font-heading text-2xl font-bold">
+              {counts.activeMembers}
+            </div>
+            <div className="text-xs text-muted mt-0.5">
               Active members ({counts.totalMembers} total)
             </div>
-          </div>
-          <div className="p-3 rounded-xl bg-secondary border border-border">
-            <div className="text-2xl font-bold">{counts.openInvites}</div>
-            <div className="text-xs text-muted">Open invitations</div>
-          </div>
+          </Link>
+          <Link
+            href="/users"
+            className="glow-hover rounded-2xl border border-border bg-[var(--card)] p-4 no-underline text-foreground"
+          >
+            <div className="font-heading text-2xl font-bold">
+              {counts.openInvites}
+            </div>
+            <div className="text-xs text-muted mt-0.5">Open invitations</div>
+          </Link>
         </div>
       )}
     </section>
@@ -467,31 +551,33 @@ function LinkedLearnersWidget({ school }: { school: ActiveSchoolContext }) {
   }, [school.id]);
 
   return (
-    <section className="panel grid gap-3 content-start">
-      <div className="flex items-center justify-between gap-2">
-        <h3>Permitted learners</h3>
-        <Link href="/learners" className="text-xs">
-          View all
-        </Link>
-      </div>
+    <section>
+      <SectionHeader
+        title="Permitted learners"
+        action={
+          <Link href="/learners" className="text-xs">
+            View all
+          </Link>
+        }
+      />
       {error ? (
         <p role="alert">{error}</p>
       ) : learners === null ? (
         <p className="text-sm text-muted">Loading learners…</p>
       ) : learners.length === 0 ? (
-        <p className="text-sm text-muted">
+        <p className="text-sm text-muted py-2">
           No active learner profiles linked to your account in this school.
         </p>
       ) : (
-        <div className="grid gap-2">
-          {learners.slice(0, 4).map((l) => (
+        <div className="divide-y divide-border rounded-2xl border border-border bg-[var(--card)] overflow-hidden">
+          {learners.slice(0, 6).map((l) => (
             <Link
               key={l.id}
               href={`/learners?selected=${l.id}`}
-              className="flex items-center justify-between p-2.5 rounded-xl border border-border bg-secondary hover:border-primary no-underline text-foreground"
+              className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-[var(--card-elevated)] no-underline text-foreground"
             >
               <span className="font-semibold text-sm truncate">{l.name}</span>
-              <span className="text-xs text-muted">Profile</span>
+              <ArrowUpRight size={15} className="text-muted shrink-0" aria-hidden />
             </Link>
           ))}
         </div>
@@ -503,7 +589,7 @@ function LinkedLearnersWidget({ school }: { school: ActiveSchoolContext }) {
 function SchoolContextWidget({ school }: { school: ActiveSchoolContext }) {
   return (
     <section className="panel grid gap-3 content-start">
-      <h3>School access</h3>
+      <SectionHeader title="School access" />
       <div className="flex flex-wrap gap-2">
         {school.roles.map((r) => (
           <span className="badge" key={r}>
@@ -527,12 +613,14 @@ function AccountSecurityWidget() {
   if (!workspace) return null;
   return (
     <section className="panel grid gap-3 content-start">
-      <div className="flex items-center justify-between gap-2">
-        <h3>Account & preferences</h3>
-        <Link href="/settings" className="text-xs">
-          Settings
-        </Link>
-      </div>
+      <SectionHeader
+        title="Account & preferences"
+        action={
+          <Link href="/settings" className="text-xs">
+            Settings
+          </Link>
+        }
+      />
       <p className="text-sm">
         Signed in as <strong>{workspace.user.name}</strong> ({workspace.user.email})
       </p>

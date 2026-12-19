@@ -11,6 +11,6 @@
 ## Authentication and workspace UI
 
 - All operational frontend data must originate from backend APIs. Every operational action must work against its authoritative implementation. Never bypass backend authorization for frontend convenience.
-- Preserve the visual identity documented in docs/authentication.md. Prefer reusable components and semantic Tailwind tokens. Test light, dark, system and reduced-motion modes. Design mobile and desktop separately where their workflows differ. Prioritize usability and completing real tasks.
+- Preserve the visual identity documented in `docs/design-system.md` (authoritative portfolio source: `/home/gokul/Project/Portfolio`). Prefer reusable components and semantic Tailwind tokens. Test light, dark, system and reduced-motion modes. Design mobile and desktop separately where their workflows differ. Prioritize usability and completing real tasks.
 - Derive actions from effective permissions and enabled school capabilities (`docs/extension-architecture.md`, `docs/frontend-architecture.md`). Keep `docs/implementation-status.md` accurate and never fabricate operational data for unimplemented modules.
 - Keep authentication links in URL fragments until explicit POST confirmation. Never pass user-supplied return destinations to navigation APIs. Test against a disposable PostgreSQL database and local outbox. Do not introduce unrelated infrastructure without justification and developer approval.

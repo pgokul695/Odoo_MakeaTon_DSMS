@@ -132,7 +132,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <aside
         aria-label="Primary navigation"
         className={
-          "hidden md:flex md:flex-col bg-surface border-r border-border shrink-0 transition-[width] " +
+          "hidden md:flex md:flex-col bg-[var(--card)] border-r border-border shrink-0 transition-[width] duration-200 ease-[var(--ease-shared)] " +
           (collapsed ? "md:w-20 p-3" : "md:w-64 p-5")
         }
       >
@@ -142,7 +142,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             type="button"
             aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
             title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-            className="grid place-items-center size-11 rounded-xl text-muted hover:text-primary hover:bg-secondary shrink-0"
+            className="grid place-items-center size-11 rounded-xl text-muted hover:text-foreground hover:bg-[var(--card-elevated)] shrink-0"
             onClick={() =>
               updatePrefs({ sidebar_collapsed: !collapsed }).catch(() => {})
             }
@@ -175,11 +175,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   })
                 }
                 className={
-                  "flex items-center gap-3 rounded-xl px-3 min-h-11 text-sm font-semibold no-underline hover:no-underline " +
+                  "flex items-center gap-3 rounded-xl px-3 min-h-11 text-sm font-semibold no-underline hover:no-underline border " +
                   (collapsed ? "justify-center " : "") +
                   (isActive
-                    ? "bg-primary/10 text-primary"
-                    : "text-foreground hover:bg-secondary")
+                    ? "bg-[var(--card-elevated)] border-[var(--border-accent)] text-primary shadow-2xs"
+                    : "border-transparent text-muted hover:text-foreground hover:bg-[var(--card-elevated)]")
                 }
               >
                 <RegistryIcon id={item.icon} size={20} />
@@ -192,31 +192,41 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
       <div className="flex-1 min-w-0 flex flex-col">
         {/* Topbar (Desktop & Mobile) */}
-        <header className="sticky top-0 z-20 bg-surface border-b border-border flex items-center justify-between gap-2 px-4 py-3 md:px-8">
-          <div className="flex items-center gap-2 min-w-0">
+        <header className="nav-glass sticky top-0 z-20 border-b border-border flex items-center justify-between gap-3 px-4 py-3 sm:px-6 lg:px-10">
+          <div className="flex items-center gap-3 min-w-0">
             <div className="md:hidden shrink-0">
               <Brand />
             </div>
-            {school &&
-              (workspace.schools.length === 1 ? (
-                <span className="hidden sm:inline font-semibold text-sm truncate">
-                  {school.name}
+            {school && (
+              <div className="hidden sm:flex items-center gap-2.5 min-w-0">
+                {workspace.schools.length === 1 ? (
+                  <span className="font-semibold text-sm truncate text-foreground">
+                    {school.name}
+                  </span>
+                ) : (
+                  <select
+                    className="min-w-0 max-w-52 sm:max-w-64 text-sm py-1.5 min-h-10"
+                    aria-label="Active school"
+                    value={school.id}
+                    disabled={saving}
+                    onChange={(e) => switchSchool(e.target.value)}
+                  >
+                    {workspace.schools.map((row) => (
+                      <option key={row.id} value={row.id}>
+                        {row.name}
+                      </option>
+                    ))}
+                  </select>
+                )}
+                <span className="hidden lg:inline-flex items-center gap-1.5 rounded-full border border-border bg-[var(--card)] px-2.5 py-0.5 text-xs font-medium text-muted capitalize">
+                  <span
+                    className="size-1.5 rounded-full bg-[var(--accent-2)]"
+                    aria-hidden
+                  />
+                  {school.roles.join(", ")}
                 </span>
-              ) : (
-                <select
-                  className="min-w-0 max-w-48 sm:max-w-64 text-sm py-1.5 min-h-10"
-                  aria-label="Active school"
-                  value={school.id}
-                  disabled={saving}
-                  onChange={(e) => switchSchool(e.target.value)}
-                >
-                  {workspace.schools.map((row) => (
-                    <option key={row.id} value={row.id}>
-                      {row.name}
-                    </option>
-                  ))}
-                </select>
-              ))}
+              </div>
+            )}
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
@@ -224,12 +234,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <button
               type="button"
               aria-label="Open search and commands"
-              className="flex items-center gap-2 rounded-full border border-border bg-secondary px-3 min-h-11 text-sm text-muted hover:text-primary hover:border-primary"
+              className="flex items-center gap-2 rounded-full border border-border bg-[var(--card)] px-3.5 min-h-10 text-sm text-muted hover:text-foreground hover:border-[var(--border-accent)]"
               onClick={() => setCommandPaletteOpen(true)}
             >
-              <Search size={17} aria-hidden />
+              <Search size={16} aria-hidden />
               <span className="hidden sm:inline">Search…</span>
-              <kbd className="hidden lg:inline-block text-xs px-1.5 py-0.5 rounded bg-surface border border-border">
+              <kbd className="hidden lg:inline-block text-[11px] px-1.5 py-0.5 rounded bg-[var(--card-elevated)] border border-border text-[var(--faint-foreground)]">
                 Ctrl+K
               </kbd>
             </button>
@@ -242,11 +252,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   ? `Notifications (${unread} unread)`
                   : "Notifications"
               }
-              className="relative grid place-items-center size-11 rounded-full border border-border bg-surface text-muted hover:text-primary no-underline"
+              className="relative grid place-items-center size-10 rounded-full border border-border bg-[var(--card)] text-muted hover:text-foreground hover:border-[var(--border-accent)] no-underline"
             >
-              <Bell size={18} aria-hidden />
+              <Bell size={17} aria-hidden />
               {unread > 0 && (
-                <span className="absolute -top-1 -right-1 min-w-5 h-5 px-1 rounded-full bg-primary text-[var(--on-primary)] text-[11px] font-bold grid place-items-center">
+                <span className="absolute -top-1 -right-1 min-w-5 h-5 px-1 rounded-full bg-[var(--accent-2)] text-[var(--on-primary)] text-[11px] font-bold grid place-items-center">
                   {unread > 99 ? "99+" : unread}
                 </span>
               )}
@@ -256,21 +266,29 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <details className="relative shrink-0">
               <summary
                 aria-label="Account menu"
-                className="cursor-pointer flex items-center gap-2 min-h-11 list-none"
+                className="cursor-pointer flex items-center gap-2 min-h-10 list-none rounded-full border border-border bg-[var(--card)] pl-1.5 pr-2.5 hover:border-[var(--border-accent)]"
               >
-                <span className="badge">
+                <span className="grid place-items-center size-7 rounded-full bg-primary/15 text-primary text-xs font-bold">
                   {workspace.user.name.slice(0, 2).toUpperCase()}
                 </span>
-                <ChevronDown size={16} aria-hidden />
+                <ChevronDown size={15} className="text-muted" aria-hidden />
               </summary>
-              <div className="panel absolute w-64 right-0 mt-2 shadow-lg z-30 grid gap-3">
-                <div className="min-w-0">
+              <div className="panel absolute w-72 right-0 mt-2 shadow-xl z-30 grid gap-3">
+                <div className="min-w-0 border-b border-border pb-3">
                   <p className="font-semibold truncate">{workspace.user.name}</p>
                   <p className="text-xs text-muted truncate">
                     {workspace.user.email}
                   </p>
+                  {school && (
+                    <p className="text-xs text-[var(--faint-foreground)] mt-1 capitalize">
+                      {school.roles.join(", ")} · {school.timezone}
+                    </p>
+                  )}
                 </div>
-                <ThemeSwitcher authenticated />
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-muted">Theme</span>
+                  <ThemeSwitcher authenticated />
+                </div>
                 <Link
                   href="/settings"
                   className="text-sm font-semibold py-1"
@@ -291,7 +309,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </header>
 
         {/* Main Content */}
-        <main className="flex-1 w-full max-w-6xl mx-auto p-4 sm:p-6 md:p-8 pb-24 md:pb-10 min-w-0">
+        <main className="flex-1 w-full px-4 sm:px-6 lg:px-10 py-6 pb-24 md:pb-10 min-w-0">
           {school && activeEntry && (
             <p className="text-xs font-medium text-muted mb-2">
               {school.name} / {activeEntry.label}

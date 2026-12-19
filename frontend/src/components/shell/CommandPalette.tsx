@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { CornerDownLeft, LoaderCircle, Search, X } from "lucide-react";
+import { ArrowUpRight, Command, LoaderCircle, Search } from "lucide-react";
 import { SearchResult, searchWorkspace } from "../../lib/api";
 import {
   RegistryEntry,
@@ -179,9 +179,9 @@ export function CommandPalette() {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center pt-[10vh] px-4 bg-black/45"
+      className="fixed inset-0 z-[60] flex items-start justify-center bg-[var(--scrim)] px-4 pt-[12vh]"
       role="presentation"
-      onClick={(e) => {
+      onMouseDown={(e) => {
         if (e.target === e.currentTarget) closePalette();
       }}
     >
@@ -189,10 +189,10 @@ export function CommandPalette() {
         role="dialog"
         aria-modal="true"
         aria-label="Command palette"
-        className="panel w-full max-w-xl p-0 overflow-hidden shadow-2xl"
+        className="w-full max-w-xl rounded-2xl border border-border bg-[var(--card)] p-3 text-foreground shadow-2xl"
       >
-        <div className="flex items-center gap-3 px-4 py-3 border-b border-border">
-          <Search size={18} className="text-muted shrink-0" aria-hidden />
+        <div className="flex items-center gap-2 border-b border-border px-2 pb-3">
+          <Search size={17} className="text-muted shrink-0" aria-hidden />
           <input
             ref={inputRef}
             type="search"
@@ -210,7 +210,9 @@ export function CommandPalette() {
             onKeyDown={(e) => {
               if (e.key === "ArrowDown") {
                 e.preventDefault();
-                setActiveIndex((i) => (items.length ? (i + 1) % items.length : 0));
+                setActiveIndex((i) =>
+                  items.length ? (i + 1) % items.length : 0,
+                );
               } else if (e.key === "ArrowUp") {
                 e.preventDefault();
                 setActiveIndex((i) =>
@@ -223,11 +225,12 @@ export function CommandPalette() {
             }}
             placeholder="Search pages, actions, learners, or staff…"
             aria-label="Search commands and records"
-            className="flex-1 bg-transparent border-0 p-0 min-h-9 focus:outline-none"
+            aria-controls="command-results"
+            className="min-w-0 flex-1 bg-transparent border-0 p-0 min-h-8 text-sm outline-none placeholder:text-muted focus:outline-none"
           />
           {searching && (
             <LoaderCircle
-              size={18}
+              size={16}
               className="text-muted motion-safe:animate-spin shrink-0"
               aria-label="Searching"
             />
@@ -235,17 +238,18 @@ export function CommandPalette() {
           <button
             type="button"
             aria-label="Close command palette"
-            className="grid place-items-center size-9 rounded-lg text-muted hover:text-primary shrink-0"
             onClick={() => closePalette()}
+            className="rounded border border-border px-1.5 py-0.5 text-[10px] font-medium text-muted hover:text-foreground shrink-0"
           >
-            <X size={18} />
+            ESC
           </button>
         </div>
 
         <div
+          id="command-results"
           role="listbox"
-          aria-label="Command results"
-          className="max-h-[60vh] overflow-y-auto p-2 grid gap-1"
+          aria-label="Search results"
+          className="mt-2 max-h-[60vh] overflow-y-auto grid gap-0.5"
         >
           {searchError && (
             <p role="alert" className="mx-1">
@@ -253,17 +257,17 @@ export function CommandPalette() {
             </p>
           )}
           {!searching && items.length === 0 && (
-            <p className="p-6 text-center text-sm text-muted">
-              No matching pages, actions, or records found.
+            <p className="px-3 py-8 text-center text-sm text-muted">
+              No matching pages, actions, or records.
             </p>
           )}
           {items.map((item, idx) => {
             const active = idx === activeIndex;
             const cls =
-              "w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl text-left " +
+              "flex min-h-11 w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-left text-sm focus-visible:outline-2 focus-visible:outline-primary " +
               (active
-                ? "bg-primary/10 text-primary"
-                : "hover:bg-secondary text-foreground");
+                ? "bg-[var(--card-elevated)] text-foreground"
+                : "text-muted hover:text-foreground");
             if (item.kind === "entry") {
               return (
                 <button
@@ -275,22 +279,20 @@ export function CommandPalette() {
                   onMouseEnter={() => setActiveIndex(idx)}
                   onClick={() => activate(item)}
                 >
-                  <div className="flex items-center gap-3 min-w-0">
+                  <span className="flex items-center gap-3 min-w-0">
                     <span className="text-muted shrink-0">
-                      <RegistryIcon id={item.entry.icon} size={18} />
+                      <RegistryIcon id={item.entry.icon} size={16} />
                     </span>
-                    <div className="min-w-0">
-                      <div className="font-semibold text-sm truncate">
+                    <span className="min-w-0">
+                      <span className="block text-[10px] uppercase tracking-wider text-[var(--faint-foreground)]">
+                        {item.entry.category}
+                      </span>
+                      <span className="block font-medium truncate">
                         {item.entry.label}
-                      </div>
-                      <div className="text-xs text-muted truncate">
-                        {item.entry.description}
-                      </div>
-                    </div>
-                  </div>
-                  <span className="text-xs text-muted shrink-0">
-                    {item.entry.category}
+                      </span>
+                    </span>
                   </span>
+                  <ArrowUpRight size={14} className="shrink-0 opacity-70" aria-hidden />
                 </button>
               );
             }
@@ -305,15 +307,15 @@ export function CommandPalette() {
                   onMouseEnter={() => setActiveIndex(idx)}
                   onClick={() => activate(item)}
                 >
-                  <div className="min-w-0">
-                    <div className="font-semibold text-sm truncate">
-                      {item.label}
-                    </div>
-                    <div className="text-xs text-muted truncate">
+                  <span className="min-w-0">
+                    <span className="block text-[10px] uppercase tracking-wider text-[var(--faint-foreground)]">
                       {item.subtitle}
-                    </div>
-                  </div>
-                  <span className="text-xs text-muted shrink-0">Recent</span>
+                    </span>
+                    <span className="block font-medium truncate">
+                      {item.label}
+                    </span>
+                  </span>
+                  <ArrowUpRight size={14} className="shrink-0 opacity-70" aria-hidden />
                 </button>
               );
             }
@@ -327,25 +329,31 @@ export function CommandPalette() {
                 onMouseEnter={() => setActiveIndex(idx)}
                 onClick={() => activate(item)}
               >
-                <div className="min-w-0">
-                  <div className="font-semibold text-sm truncate">
+                <span className="min-w-0">
+                  <span className="block text-[10px] uppercase tracking-wider text-[var(--faint-foreground)]">
+                    {item.result.entity_type}
+                  </span>
+                  <span className="block font-medium truncate">
                     {item.result.title}
-                  </div>
-                  <div className="text-xs text-muted truncate">
-                    {item.result.subtitle || item.result.entity_type}
-                  </div>
-                </div>
-                <span className="badge shrink-0">{item.result.entity_type}</span>
+                  </span>
+                  {item.result.subtitle && (
+                    <span className="block text-xs text-muted truncate">
+                      {item.result.subtitle}
+                    </span>
+                  )}
+                </span>
+                <ArrowUpRight size={14} className="shrink-0 opacity-70" aria-hidden />
               </button>
             );
           })}
         </div>
 
-        <div className="flex items-center justify-between gap-3 px-4 py-2.5 border-t border-border bg-secondary text-xs text-muted">
-          <span className="flex items-center gap-1.5">
-            <CornerDownLeft size={13} aria-hidden /> Enter to select
+        <div className="mt-2 flex items-center gap-4 border-t border-border px-2 pt-2 text-[10px] text-muted">
+          <span>
+            <Command size={11} className="mr-1 inline" aria-hidden />K to open
           </span>
-          <span>↑↓ Navigate · Esc to close</span>
+          <span>↑↓ to navigate</span>
+          <span>Enter to select</span>
         </div>
       </div>
     </div>

@@ -100,11 +100,9 @@ export function getDefaultWidgetOrder(
   if (roles.has("owner") || roles.has("admin")) {
     preset = [
       "quick_links",
-      "user_management_summary",
       "action_centre",
+      "user_management_summary",
       "notifications_summary",
-      "school_context",
-      "account_security",
     ];
   } else if (roles.has("office")) {
     preset = [
@@ -112,8 +110,6 @@ export function getDefaultWidgetOrder(
       "action_centre",
       "linked_learners",
       "notifications_summary",
-      "school_context",
-      "account_security",
     ];
   } else if (roles.has("instructor")) {
     preset = [
@@ -121,28 +117,17 @@ export function getDefaultWidgetOrder(
       "linked_learners",
       "action_centre",
       "notifications_summary",
-      "school_context",
     ];
   } else if (roles.has("parent") || roles.has("student")) {
     preset = [
       "quick_links",
       "linked_learners",
-      "notifications_summary",
-      "school_context",
-      "account_security",
-    ];
-  } else {
-    preset = [
-      "quick_links",
       "action_centre",
       "notifications_summary",
-      "school_context",
     ];
+  } else {
+    preset = ["quick_links", "action_centre", "notifications_summary"];
   }
 
-  const ordered = preset.filter((id) => authorizedIds.has(id));
-  for (const id of authorizedIds) {
-    if (!ordered.includes(id)) ordered.push(id);
-  }
-  return ordered;
+  return preset.filter((id) => authorizedIds.has(id));
 }
