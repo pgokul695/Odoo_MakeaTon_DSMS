@@ -18,6 +18,7 @@ export type ActionIconId =
   | "route_preview"
   | "garage"
   | "simulators"
+  | "payroll"
   | "referrals"
   | "documents"
   | "transport"
@@ -255,6 +256,19 @@ export const ACTION_REGISTRY: RegistryEntry[] = [
     keywords: ["simulator", "bays", "sessions", "training"],
     requiredPermissions: ["courses.read"],
     requiredCapabilities: ["simulator.sessions"],
+    contexts: ["sidebar", "quick_link", "command_palette"],
+  },
+  {
+    id: "payroll",
+    label: "Payroll",
+    description: "Staff compensation and payroll runs",
+    category: "Finance",
+    navGroup: "Finance",
+    icon: "finance",
+    href: "/payroll",
+    keywords: ["payroll", "salary", "staff", "payouts"],
+    requiredPermissions: ["finance.manage"],
+    requiredCapabilities: ["staff.payroll"],
     contexts: ["sidebar", "quick_link", "command_palette"],
   },
   {

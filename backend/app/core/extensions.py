@@ -92,8 +92,9 @@ EXTENSIONS: dict[str, ExtensionDefinition] = {
         id="payroll",
         name="Staff Management & Payroll",
         description="Instructor teaching-hour compensation, attendance, and payouts.",
-        status="planned",
+        status="available",
         capabilities=("staff.payroll",),
+        permissions=("payroll.read", "payroll.manage"),
     ),
 }
 

@@ -2136,3 +2136,55 @@ class SimulatorSession(Tenant, Base):
             ["instructors.school_id", "instructors.member_id"],
         ),
     )
+
+
+class StaffPayrollProfile(Tenant, Base):
+    __tablename__ = "staff_payroll_profiles"
+    member_id: Mapped[UUID]
+    branch_id: Mapped[UUID | None]
+    employment_type: Mapped[str] = col(default="full_time", server_default="full_time")
+    base_salary_paise: Mapped[int] = col(default=0, server_default="0")
+    per_lesson_bonus_paise: Mapped[int] = col(default=0, server_default="0")
+    active: Mapped[bool] = col(default=True, server_default="true")
+    __table_args__ = (
+        UniqueConstraint("school_id", "member_id"),
+        member_fk("member_id"),
+        CheckConstraint("base_salary_paise >= 0"),
+    )
+
+
+class PayrollRun(Tenant, Base):
+    __tablename__ = "payroll_runs"
+    period_start: Mapped[date] = col(Date)
+    period_end: Mapped[date] = col(Date)
+    status: Mapped[str] = col(default="DRAFT", server_default="DRAFT")
+    total_gross_paise: Mapped[int] = col(default=0, server_default="0")
+    created_by_member_id: Mapped[UUID]
+    approved_by_member_id: Mapped[UUID | None]
+    approved_at: Mapped[datetime | None]
+    __table_args__ = (
+        UniqueConstraint("school_id", "id"),
+        UniqueConstraint("school_id", "period_start", "period_end"),
+        CheckConstraint("status in ('DRAFT','APPROVED','PAID')"),
+        member_fk("created_by_member_id"),
+        member_fk("approved_by_member_id"),
+    )
+
+
+class PayrollLineItem(Tenant, Base):
+    __tablename__ = "payroll_line_items"
+    run_id: Mapped[UUID]
+    member_id: Mapped[UUID]
+    branch_id: Mapped[UUID | None]
+    base_paise: Mapped[int] = col(default=0, server_default="0")
+    lesson_earnings_paise: Mapped[int] = col(default=0, server_default="0")
+    deductions_paise: Mapped[int] = col(default=0, server_default="0")
+    net_paise: Mapped[int] = col(default=0, server_default="0")
+    status: Mapped[str] = col(default="PENDING", server_default="PENDING")
+    __table_args__ = (
+        UniqueConstraint("school_id", "run_id", "member_id"),
+        ForeignKeyConstraint(
+            ["school_id", "run_id"], ["payroll_runs.school_id", "payroll_runs.id"]
+        ),
+        member_fk("member_id"),
+    )
