@@ -213,7 +213,7 @@ export default function InstructorsPage() {
               Vehicle categories (comma-separated)
               <input
                 name="vehicle_categories"
-                defaultValue={selected.vehicle_categories.join(", ")}
+                defaultValue={(selected.vehicle_categories ?? []).join(", ")}
                 placeholder="two_wheeler, lmv"
               />
             </label>
@@ -221,7 +221,7 @@ export default function InstructorsPage() {
               Working days (comma-separated)
               <input
                 name="working_days"
-                defaultValue={selected.working_days.join(", ")}
+                defaultValue={(selected.working_days ?? []).join(", ")}
                 placeholder="mon, tue, wed, thu, fri, sat"
               />
             </label>
@@ -229,7 +229,7 @@ export default function InstructorsPage() {
               Preferred shifts (comma-separated)
               <input
                 name="preferred_shifts"
-                defaultValue={selected.preferred_shifts.join(", ")}
+                defaultValue={(selected.preferred_shifts ?? []).join(", ")}
                 placeholder="morning, evening"
               />
             </label>
@@ -237,7 +237,7 @@ export default function InstructorsPage() {
               Service areas (comma-separated)
               <input
                 name="service_areas"
-                defaultValue={selected.service_areas.join(", ")}
+                defaultValue={(selected.service_areas ?? []).join(", ")}
                 placeholder="Kakkanad, Edappally"
               />
             </label>

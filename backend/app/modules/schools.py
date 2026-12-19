@@ -1005,6 +1005,11 @@ def list_instructors_paged(
                 "engagement_status": inst.engagement_status,
                 "vehicle_categories": inst.vehicle_categories or [],
                 "working_days": inst.working_days or [],
+                "preferred_shifts": inst.preferred_shifts or [],
+                "service_areas": inst.service_areas or [],
+                "licence_number": inst.licence_number,
+                "licence_expiry": inst.licence_expiry.isoformat() if inst.licence_expiry else None,
+                "notes": inst.notes,
                 "licence_review_status": inst.licence_review_status,
             }
             for inst, _, u in rows
