@@ -356,6 +356,10 @@ class Enquiry(Tenant, Base):
     previous_experience: Mapped[str | None]
     guardian_contact: Mapped[str | None]
     linked_learner_id: Mapped[UUID | None]
+    duplicate_of_enquiry_id: Mapped[UUID | None]
+    distinct_person_confirmed: Mapped[bool] = col(
+        default=False, server_default="false"
+    )
     status: Mapped[str] = col(default="NEW", server_default="NEW")
     last_contact_at: Mapped[datetime | None]
     next_followup_at: Mapped[datetime | None]

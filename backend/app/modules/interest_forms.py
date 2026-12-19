@@ -16,7 +16,7 @@ from app.core.contact_validation import (
 from app.core.pagination import paginate_scalars, resolve_sort
 from app.core.permissions import Actor, Member, roles
 from app.core.preferences import normalize_gender, validate_preference_eligibility
-from app.core.security import audit, now, require
+from app.core.security import audit, lock, now, require
 from app.core.vehicle_compatibility import (
     eligible_vehicle_categories_for_course,
     resolve_course_compatible_vehicle_interest,
@@ -36,6 +36,7 @@ from app.db.models import (
 )
 from app.db.session import DB
 from app.integrations.email import send_transactional_email
+from app.modules.crm import create_enquiry_checked
 from app.modules.notifications import notify
 
 router = APIRouter()
@@ -569,9 +570,10 @@ def submit_public_interest_form(
             "acknowledgement_sent": False,
         }
 
-    # Idempotency check
+    # Idempotency check (locked per school/form/key to prevent concurrent races)
     idem = body.idempotency_key.strip() if body.idempotency_key else None
     if idem:
+        lock(db, f"pub_idem:{school.id}:{form.id}:{idem}")
         prior = db.scalar(
             select(InterestFormSubmission).filter_by(
                 school_id=school.id, form_id=form.id, idempotency_key=idem
@@ -667,28 +669,6 @@ def submit_public_interest_form(
             )
         )
 
-    # Duplicate enquiry detection (school-scoped, never leaked to public response)
-    dup_conditions = []
-    if phone_norm:
-        dup_conditions.append(Enquiry.phone_normalized == phone_norm)
-    if email:
-        dup_conditions.append(func.lower(Enquiry.email) == email)
-    existing_dup = (
-        db.scalar(
-            select(Enquiry)
-            .filter(Enquiry.school_id == school.id, or_(*dup_conditions))
-            .order_by(Enquiry.created.asc())
-        )
-        if dup_conditions
-        else None
-    )
-
-    notes_parts = []
-    if sanitized_answers.get("additional_notes"):
-        notes_parts.append(sanitized_answers["additional_notes"])
-    if existing_dup:
-        notes_parts.append(f"Potential repeat enquiry (matches {existing_dup.enquiry_code}).")
-
     try:
         pub_gender = normalize_gender(sanitized_answers.get("gender"))
     except ValueError as exc:
@@ -697,14 +677,14 @@ def submit_public_interest_form(
         pub_gender, sanitized_answers.get("instructor_preference")
     )
 
-    enq = Enquiry(
+    enq = create_enquiry_checked(
+        db,
         school_id=school.id,
-        enquiry_code=f"ENQ-{token_hex(3).upper()}",
         name=full_name,
-        phone=phone,
-        phone_normalized=phone_norm,
-        email=email,
-        preferred_contact=sanitized_answers.get("preferred_contact_method") or ("phone" if phone else "email"),
+        phone_norm=phone_norm,
+        email_norm=email,
+        preferred_contact=sanitized_answers.get("preferred_contact_method")
+        or ("phone" if phone else "email"),
         source=form.source_tag or "public_interest_form",
         vehicle_interest=vehicle_interest,
         course_id=course_id,
@@ -720,11 +700,9 @@ def submit_public_interest_form(
         guardian_contact=sanitized_answers.get("guardian_contact"),
         gender=pub_gender,
         instructor_preference=pub_pref,
-        notes="\n".join(notes_parts) if notes_parts else None,
-        status="NEW",
+        notes=sanitized_answers.get("additional_notes"),
+        is_public=True,
     )
-    db.add(enq)
-    db.flush()
 
     actor_mid = form.default_assignee_member_id or form.created_by_member_id
     if actor_mid:
@@ -748,7 +726,7 @@ def submit_public_interest_form(
         idempotency_key=idem,
         client_ip_hash=ip_hash,
         submitted_payload=sanitized_answers,
-        duplicate_of_enquiry_id=existing_dup.id if existing_dup else None,
+        duplicate_of_enquiry_id=None,
     )
     db.add(sub)
 
@@ -813,7 +791,7 @@ def submit_public_interest_form(
         school.id,
         form_id=str(form.id),
         form_version=sub.form_version,
-        duplicate=bool(existing_dup),
+        duplicate=False,
     )
     return {
         "reference_code": enq.enquiry_code,

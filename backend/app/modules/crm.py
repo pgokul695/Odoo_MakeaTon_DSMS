@@ -7,6 +7,7 @@ from uuid import UUID
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, or_, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.contact_validation import (
@@ -22,7 +23,7 @@ from app.core.preferences import (
     normalize_gender,
     validate_preference_eligibility,
 )
-from app.core.security import audit, now, require
+from app.core.security import audit, lock, now, require
 from app.core.vehicle_compatibility import resolve_course_compatible_vehicle_interest
 from app.db.models import (
     Course,
@@ -254,6 +255,7 @@ def list_enquiries(
     submitted_from: date | None = Query(None),
     submitted_to: date | None = Query(None),
     overdue_only: bool = Query(False),
+    include_archived: bool = Query(False),
     page: int = Query(1, ge=1),
     page_size: int = Query(25, ge=1, le=500),
     sort_by: str = Query("updated"),
@@ -261,6 +263,8 @@ def list_enquiries(
 ):
     privileged = _require_crm_access(db, m)
     stmt = select(Enquiry).filter(Enquiry.school_id == m.school_id)
+    if not include_archived:
+        stmt = stmt.filter(Enquiry.duplicate_of_enquiry_id.is_(None))
     if not privileged:
         stmt = stmt.filter(
             or_(
@@ -341,6 +345,245 @@ def list_enquiries(
     }
 
 
+PUBLIC_DUPLICATE_MESSAGE = (
+    "This enquiry could not be submitted again. If you have already contacted us or "
+    "would like to update your details, please contact the driving school."
+)
+
+
+def create_enquiry_checked(
+    db: Session,
+    *,
+    school_id: UUID,
+    name: str,
+    phone_norm: str | None,
+    email_norm: str | None,
+    preferred_contact: str,
+    source: str,
+    vehicle_interest: str | None,
+    course_id: UUID | None,
+    learner_licence_status: str = "none",
+    preferred_timings: str | None = None,
+    pickup_required: bool = False,
+    pickup_address: str | None = None,
+    preferred_instructor_id: UUID | None = None,
+    gender: str = "not_specified",
+    instructor_preference: str = "no_preference",
+    assigned_member_id: UUID | None = None,
+    referral_code_id: UUID | None = None,
+    interest_form_id: UUID | None = None,
+    campaign_name: str | None = None,
+    preferred_start_date: date | None = None,
+    previous_experience: str | None = None,
+    guardian_contact: str | None = None,
+    next_followup_at: datetime | None = None,
+    notes: str | None = None,
+    is_public: bool = False,
+    duplicate_resolution: str = "reject",
+    duplicate_reason: str | None = None,
+) -> Enquiry:
+    if phone_norm:
+        lock(db, f"enq:{school_id}:phone:{phone_norm}")
+    if email_norm:
+        lock(db, f"enq:{school_id}:email:{email_norm}")
+
+    contact_conds = []
+    if phone_norm:
+        contact_conds.append(Enquiry.phone_normalized == phone_norm)
+    if email_norm:
+        contact_conds.append(func.lower(Enquiry.email) == email_norm)
+
+    note_lines = [notes.strip()] if notes and notes.strip() else []
+    distinct_confirmed = False
+
+    if contact_conds:
+        active_matches = db.scalars(
+            select(Enquiry)
+            .filter(
+                Enquiry.school_id == school_id,
+                Enquiry.duplicate_of_enquiry_id.is_(None),
+                Enquiry.distinct_person_confirmed.is_(False),
+                Enquiry.status.notin_(["CLOSED", "NOT_INTERESTED", "CONVERTED"]),
+                or_(*contact_conds),
+            )
+            .order_by(Enquiry.created.asc())
+        ).all()
+
+        if is_public:
+            if active_matches:
+                exact = next(
+                    (e for e in active_matches if e.course_id == course_id), None
+                )
+                if exact is not None or course_id is None:
+                    raise HTTPException(
+                        409,
+                        detail={
+                            "message": PUBLIC_DUPLICATE_MESSAGE,
+                            "error_code": "DUPLICATE_SUBMISSION",
+                        },
+                    )
+                note_lines.append(
+                    "Additional course interest submitted for existing prospect."
+                )
+        else:
+            exact = next(
+                (e for e in active_matches if e.course_id == course_id), None
+            )
+            if exact is not None and duplicate_resolution != "confirm_distinct":
+                raise HTTPException(
+                    409,
+                    detail={
+                        "message": f"This person already has an active enquiry ({exact.enquiry_code}) for this course. Open the existing enquiry to continue.",
+                        "error_code": "EXACT_DUPLICATE",
+                        "existing_enquiry_id": str(exact.id),
+                        "existing_enquiry_code": exact.enquiry_code,
+                    },
+                )
+            if active_matches and duplicate_resolution == "reject":
+                first = active_matches[0]
+                raise HTTPException(
+                    409,
+                    detail={
+                        "message": f"Matching contact found on enquiry {first.enquiry_code} ({first.name}). Confirm a distinct person or repeat course interest with a reason.",
+                        "error_code": "POTENTIAL_DUPLICATE",
+                        "existing_enquiry_id": str(first.id),
+                        "existing_enquiry_code": first.enquiry_code,
+                    },
+                )
+            if active_matches and duplicate_resolution in ("confirm_distinct", "repeat_course"):
+                require(
+                    bool(duplicate_reason and len(duplicate_reason.strip()) >= 5),
+                    400,
+                    "A meaningful reason (at least 5 characters) is required for a duplicate exception",
+                )
+                distinct_confirmed = duplicate_resolution == "confirm_distinct"
+
+    code = f"ENQ-{token_hex(3).upper()}"
+    enq = Enquiry(
+        school_id=school_id,
+        enquiry_code=code,
+        name=name.strip(),
+        phone=phone_norm,
+        phone_normalized=phone_norm,
+        email=email_norm,
+        preferred_contact=preferred_contact,
+        source=source,
+        vehicle_interest=vehicle_interest,
+        course_id=course_id,
+        learner_licence_status=learner_licence_status,
+        preferred_timings=preferred_timings,
+        pickup_required=pickup_required,
+        pickup_address=pickup_address,
+        preferred_instructor_id=preferred_instructor_id,
+        gender=gender,
+        instructor_preference=instructor_preference,
+        assigned_member_id=assigned_member_id,
+        referral_code_id=referral_code_id,
+        interest_form_id=interest_form_id,
+        campaign_name=campaign_name,
+        preferred_start_date=preferred_start_date,
+        previous_experience=previous_experience,
+        guardian_contact=guardian_contact,
+        next_followup_at=next_followup_at,
+        notes="\n".join(note_lines) if note_lines else None,
+        distinct_person_confirmed=distinct_confirmed,
+        status="NEW",
+    )
+    db.add(enq)
+    try:
+        db.flush()
+    except IntegrityError:
+        db.rollback()
+        if is_public:
+            raise HTTPException(
+                409,
+                detail={
+                    "message": PUBLIC_DUPLICATE_MESSAGE,
+                    "error_code": "DUPLICATE_SUBMISSION",
+                },
+            )
+        raise HTTPException(
+            409,
+            detail={
+                "message": "An active enquiry with these contact details already exists for this course.",
+                "error_code": "EXACT_DUPLICATE",
+            },
+        )
+    return enq
+
+
+class ReconcileEnquiriesInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    duplicate_enquiry_ids: list[UUID] = Field(min_length=1, max_length=25)
+    reason: str = Field(min_length=5, max_length=300)
+
+
+@router.post("/enquiries/{canonical_id}/reconcile")
+def reconcile_duplicate_enquiries(
+    canonical_id: UUID,
+    data: ReconcileEnquiriesInput,
+    db: DB,
+    m: Member,
+    actor: Actor,
+):
+    privileged = _require_crm_access(db, m)
+    require(privileged, 403, "Only authorized staff can reconcile duplicate enquiries")
+    canonical = db.scalar(
+        select(Enquiry).filter_by(school_id=m.school_id, id=canonical_id)
+    )
+    require(canonical is not None, 404, "Canonical enquiry not found")
+    reason = data.reason.strip()
+    reconciled_ids: list[str] = []
+    for dup_id in data.duplicate_enquiry_ids:
+        if dup_id == canonical.id:
+            continue
+        dup = db.scalar(
+            select(Enquiry).filter_by(school_id=m.school_id, id=dup_id)
+        )
+        if dup is None or dup.duplicate_of_enquiry_id == canonical.id:
+            continue
+        for fu in db.scalars(
+            select(FollowUp).filter_by(school_id=m.school_id, enquiry_id=dup.id)
+        ).all():
+            fu.enquiry_id = canonical.id
+        for tr in db.scalars(
+            select(TrialRequest).filter_by(school_id=m.school_id, enquiry_id=dup.id)
+        ).all():
+            tr.enquiry_id = canonical.id
+        if canonical.referral_code_id is None and dup.referral_code_id is not None:
+            canonical.referral_code_id = dup.referral_code_id
+        if dup.notes:
+            canonical.notes = (
+                f"{canonical.notes}\n[Merged from {dup.enquiry_code}]: {dup.notes}"
+                if canonical.notes
+                else f"[Merged from {dup.enquiry_code}]: {dup.notes}"
+            )
+        old_status = dup.status
+        dup.status = "CLOSED"
+        dup.duplicate_of_enquiry_id = canonical.id
+        db.add(
+            EnquiryStatusHistory(
+                school_id=m.school_id,
+                enquiry_id=dup.id,
+                from_status=old_status,
+                to_status="CLOSED",
+                changed_by_member_id=m.id,
+                note=f"Reconciled into {canonical.enquiry_code}: {reason}",
+            )
+        )
+        reconciled_ids.append(str(dup.id))
+    audit(
+        db,
+        "enquiry.reconciled",
+        canonical,
+        actor,
+        m.school_id,
+        reconciled_ids=reconciled_ids,
+        reason=reason,
+    )
+    return {"ok": True, "canonical_id": str(canonical.id), "reconciled_ids": reconciled_ids}
+
+
 @router.post("/enquiries", status_code=201)
 def create_enquiry(data: EnquiryCreate, db: DB, m: Member, actor: Actor):
     _require_crm_access(db, m)
@@ -374,50 +617,6 @@ def create_enquiry(data: EnquiryCreate, db: DB, m: Member, actor: Actor):
 
     phone_norm = validate_and_normalize_phone(data.phone, field="phone")
     email_norm = validate_and_normalize_email(data.email, field="email")
-    contact_conds = []
-    if phone_norm:
-        contact_conds.append(Enquiry.phone_normalized == phone_norm)
-    if email_norm:
-        contact_conds.append(func.lower(Enquiry.email) == email_norm)
-
-    if contact_conds:
-        active_matches = db.scalars(
-            select(Enquiry)
-            .filter(
-                Enquiry.school_id == m.school_id,
-                Enquiry.status.notin_(["CLOSED", "NOT_INTERESTED", "CONVERTED"]),
-                or_(*contact_conds),
-            )
-            .order_by(Enquiry.created.asc())
-        ).all()
-        exact = next((e for e in active_matches if e.course_id == data.course_id), None)
-        if exact is not None and data.duplicate_resolution != "confirm_distinct":
-            raise HTTPException(
-                409,
-                detail={
-                    "message": f"This person already has an active enquiry ({exact.enquiry_code}) for this course. Open the existing enquiry to continue.",
-                    "error_code": "EXACT_DUPLICATE",
-                    "existing_enquiry_id": str(exact.id),
-                    "existing_enquiry_code": exact.enquiry_code,
-                },
-            )
-        if active_matches and data.duplicate_resolution == "reject":
-            first = active_matches[0]
-            raise HTTPException(
-                409,
-                detail={
-                    "message": f"Matching contact found on enquiry {first.enquiry_code} ({first.name}). Confirm a distinct person or repeat course interest with a reason.",
-                    "error_code": "POTENTIAL_DUPLICATE",
-                    "existing_enquiry_id": str(first.id),
-                    "existing_enquiry_code": first.enquiry_code,
-                },
-            )
-        if active_matches and data.duplicate_resolution in ("confirm_distinct", "repeat_course"):
-            require(
-                bool(data.duplicate_reason and len(data.duplicate_reason.strip()) >= 5),
-                400,
-                "A meaningful reason (at least 5 characters) is required for a duplicate exception",
-            )
 
     try:
         enq_gender = normalize_gender(data.gender)
@@ -440,14 +639,12 @@ def create_enquiry(data: EnquiryCreate, db: DB, m: Member, actor: Actor):
     except ValueError as exc:
         require(False, 422, str(exc))
 
-    code = f"ENQ-{token_hex(3).upper()}"
-    enq = Enquiry(
+    enq = create_enquiry_checked(
+        db,
         school_id=m.school_id,
-        enquiry_code=code,
-        name=data.name.strip(),
-        phone=phone_norm,
-        phone_normalized=phone_norm,
-        email=email_norm,
+        name=data.name,
+        phone_norm=phone_norm,
+        email_norm=email_norm,
         preferred_contact=data.preferred_contact,
         source=data.source,
         vehicle_interest=vehicle_interest,
@@ -463,10 +660,11 @@ def create_enquiry(data: EnquiryCreate, db: DB, m: Member, actor: Actor):
         referral_code_id=ref_id,
         next_followup_at=data.next_followup_at,
         notes=data.notes,
-        status="NEW",
+        is_public=False,
+        duplicate_resolution=data.duplicate_resolution,
+        duplicate_reason=data.duplicate_reason,
     )
-    db.add(enq)
-    db.flush()
+    code = enq.enquiry_code
     db.add(
         EnquiryStatusHistory(
             school_id=m.school_id,

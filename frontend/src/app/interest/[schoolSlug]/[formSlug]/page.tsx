@@ -126,10 +126,16 @@ export default function PublicInterestFormPage() {
       });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) {
+        const detailMsg =
+          typeof body.detail === "string"
+            ? body.detail
+            : body.detail && typeof body.detail.message === "string"
+              ? body.detail.message
+              : null;
         const msg =
           res.status === 403
             ? "Your submission could not be verified. Please reload the page and try again."
-            : body.detail || "Your submission could not be completed. Please try again.";
+            : detailMsg || "Your submission could not be completed. Please try again.";
         throw new Error(msg);
       }
       setSubmitted({

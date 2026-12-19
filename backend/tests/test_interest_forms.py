@@ -184,7 +184,7 @@ def test_interest_form_lifecycle_and_public_submission(client, db):
     notifs = db.scalars(select(Notification).filter_by(school_id=school.id, kind="enquiry.public_submission")).all()
     assert len(notifs) == 1
 
-    # Duplicate phone with new idempotency key flags duplicate internally without leaking in public response
+    # Duplicate phone with new idempotency key is rejected (409) without leaking details
     r_dup = client.post(
         f"/api/v1/public/interest/{school.slug}/admissions-2026/submit",
         json={
@@ -196,11 +196,9 @@ def test_interest_form_lifecycle_and_public_submission(client, db):
             "idempotency_key": uuid4().hex,
         },
     )
-    assert r_dup.status_code == 201
-    assert "duplicate" not in r_dup.json()["message"].lower()
-
-    subs = db.scalars(select(InterestFormSubmission).filter_by(school_id=school.id, form_id=enqs[0].interest_form_id)).all()
-    assert any(s.duplicate_of_enquiry_id == enqs[0].id for s in subs)
+    assert r_dup.status_code == 409
+    assert "existing_enquiry_id" not in r_dup.json()["detail"]
+    assert sub_body["reference_code"] not in str(r_dup.json())
 
     # Honeypot spam submission does not create an enquiry
     r_spam = client.post(
@@ -212,7 +210,7 @@ def test_interest_form_lifecycle_and_public_submission(client, db):
         },
     )
     assert r_spam.status_code == 201
-    assert len(db.scalars(select(Enquiry).filter_by(school_id=school.id)).all()) == 2
+    assert len(db.scalars(select(Enquiry).filter_by(school_id=school.id)).all()) == 1
 
     # Unpublishing blocks new submissions immediately
     _login(client, owner.email)
