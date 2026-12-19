@@ -1,7 +1,7 @@
 "use client";
 
 import { useParams, useSearchParams } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { CheckCircle2 } from "lucide-react";
 import { PhoneInput } from "../../../../components/ui/PhoneInput";
 
@@ -26,10 +26,17 @@ type PublicFormPayload = {
     id: string;
     name: string;
     vehicle_category: string;
+    eligible_vehicle_categories?: string[];
     pricing_model: string;
     base_price_paise: number;
   }>;
   referral_code: string | null;
+};
+
+const VEHICLE_LABELS: Record<string, string> = {
+  car: "Car",
+  two_wheeler: "Two-wheeler",
+  heavy_vehicle: "Heavy vehicle",
 };
 
 export default function PublicInterestFormPage() {
@@ -52,7 +59,24 @@ export default function PublicInterestFormPage() {
   const [submitted, setSubmitted] = useState<{
     reference_code: string;
     message: string;
+    acknowledgement_sent?: boolean;
   } | null>(null);
+  const formRef = useRef<HTMLFormElement | null>(null);
+
+  const selectedCourse = useMemo(
+    () => payload?.courses.find((c) => c.id === answers["interested_course"]) || null,
+    [payload, answers],
+  );
+  const eligibleCategories = useMemo(() => {
+    if (!selectedCourse) return ["car", "two_wheeler", "heavy_vehicle"];
+    if (selectedCourse.eligible_vehicle_categories?.length) {
+      return selectedCourse.eligible_vehicle_categories;
+    }
+    if (["car", "two_wheeler", "heavy_vehicle"].includes(selectedCourse.vehicle_category)) {
+      return [selectedCourse.vehicle_category];
+    }
+    return ["car", "two_wheeler", "heavy_vehicle"];
+  }, [selectedCourse]);
 
   const apiBase = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api/v1";
 
@@ -79,6 +103,13 @@ export default function PublicInterestFormPage() {
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (!payload || submitting) return;
+    if (formRef.current && !formRef.current.checkValidity()) {
+      const firstInvalid = formRef.current.querySelector<HTMLElement>(":invalid");
+      firstInvalid?.focus();
+      firstInvalid?.scrollIntoView({ behavior: "smooth", block: "center" });
+      formRef.current.reportValidity();
+      return;
+    }
     setError("");
     setSubmitting(true);
     try {
@@ -95,14 +126,20 @@ export default function PublicInterestFormPage() {
       });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) {
-        throw new Error(body.detail || "Unable to submit your enquiry.");
+        const msg =
+          res.status === 403
+            ? "Your submission could not be verified. Please reload the page and try again."
+            : body.detail || "Your submission could not be completed. Please try again.";
+        throw new Error(msg);
       }
       setSubmitted({
         reference_code: body.reference_code,
         message: body.message,
+        acknowledgement_sent: body.acknowledgement_sent,
       });
     } catch (err) {
       setError((err as Error).message);
+      formRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
     } finally {
       setSubmitting(false);
     }
@@ -125,9 +162,13 @@ export default function PublicInterestFormPage() {
             <p className="text-xs text-muted">
               Reference number: <strong className="font-mono">{submitted.reference_code}</strong>
             </p>
+            <p className="text-xs text-muted">
+              This is an enquiry acknowledgement, not a confirmed lesson booking. Our admissions
+              team will contact you to confirm next steps.
+            </p>
           </div>
         ) : (
-          <form onSubmit={handleSubmit} className="panel grid gap-5">
+          <form ref={formRef} onSubmit={handleSubmit} className="panel grid gap-5">
             <div className="grid gap-1 border-b border-[var(--border)] pb-4">
               <span className="text-xs uppercase tracking-wider text-muted font-medium">
                 {payload.school.name}
@@ -162,15 +203,49 @@ export default function PublicInterestFormPage() {
                 if (fld.key === "instructor_preference" && answers["gender"] !== "woman") {
                   return null;
                 }
+                if (
+                  fld.key === "preferred_vehicle_category" &&
+                  selectedCourse &&
+                  eligibleCategories.length === 1
+                ) {
+                  return (
+                    <div key={fld.key} className="text-xs text-muted rounded-lg border border-[var(--border)] px-3 py-2">
+                      Vehicle category:{" "}
+                      <strong className="text-[var(--fg)]">
+                        {VEHICLE_LABELS[eligibleCategories[0]] || eligibleCategories[0]}
+                      </strong>{" "}
+                      (set by your selected course)
+                    </div>
+                  );
+                }
                 const val = answers[fld.key] || "";
                 const setVal = (v: string) =>
-                  setAnswers((prev) => ({
-                    ...prev,
-                    [fld.key]: v,
-                    ...(fld.key === "gender" && v !== "woman"
-                      ? { instructor_preference: "no_preference" }
-                      : {}),
-                  }));
+                  setAnswers((prev) => {
+                    const next: Record<string, string> = { ...prev, [fld.key]: v };
+                    if (fld.key === "gender" && v !== "woman") {
+                      next.instructor_preference = "no_preference";
+                    }
+                    if (fld.key === "interested_course") {
+                      const nextCourse = payload?.courses.find((c) => c.id === v) || null;
+                      const nextEligible = nextCourse?.eligible_vehicle_categories?.length
+                        ? nextCourse.eligible_vehicle_categories
+                        : nextCourse &&
+                            ["car", "two_wheeler", "heavy_vehicle"].includes(
+                              nextCourse.vehicle_category,
+                            )
+                          ? [nextCourse.vehicle_category]
+                          : ["car", "two_wheeler", "heavy_vehicle"];
+                      if (nextEligible.length === 1) {
+                        next.preferred_vehicle_category = nextEligible[0];
+                      } else if (
+                        next.preferred_vehicle_category &&
+                        !nextEligible.includes(next.preferred_vehicle_category)
+                      ) {
+                        next.preferred_vehicle_category = "";
+                      }
+                    }
+                    return next;
+                  });
 
                 return (
                   <label key={fld.key} className="grid gap-1.5 text-sm">
@@ -198,9 +273,12 @@ export default function PublicInterestFormPage() {
                         value={val}
                         onChange={(e) => setVal(e.target.value)}
                       >
-                        <option value="">Any category</option>
-                        <option value="car">Car</option>
-                        <option value="two_wheeler">Two-wheeler</option>
+                        <option value="">Any eligible category</option>
+                        {eligibleCategories.map((cat) => (
+                          <option key={cat} value={cat}>
+                            {VEHICLE_LABELS[cat] || cat}
+                          </option>
+                        ))}
                       </select>
                     ) : fld.key === "preferred_contact_method" ? (
                       <select
@@ -282,6 +360,10 @@ export default function PublicInterestFormPage() {
               </label>
             )}
 
+            <p className="text-xs text-muted">
+              Submitting this form registers an enquiry for follow-up — it does not confirm a lesson
+              booking.
+            </p>
             <button type="submit" className="btn-primary text-sm" disabled={submitting}>
               {submitting ? "Submitting…" : "Submit expression of interest"}
             </button>

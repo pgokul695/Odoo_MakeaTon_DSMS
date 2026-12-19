@@ -13,6 +13,7 @@ class Settings(BaseSettings):
     jwt_secret_key: SecretStr
     access_token_expire_minutes: PositiveInt = 60
     frontend_url: str = "http://localhost:3000"
+    trusted_origins_csv: str = ""
     email_provider: Literal["development", "test", "resend"] = "development"
     resend_api_key: SecretStr = SecretStr("")
     email_from: str = ""
@@ -60,6 +61,28 @@ class Settings(BaseSettings):
             self.resend_api_key.get_secret_value() and self.email_from
         ):
             raise ValueError("Missing Resend configuration")
+
+    @property
+    def trusted_origins(self) -> list[str]:
+        origins: list[str] = [self.frontend_url]
+        parsed = urlsplit(self.frontend_url)
+        if self.app_env in ("development", "test") and parsed.hostname in (
+            "localhost",
+            "127.0.0.1",
+        ):
+            alt_host = "127.0.0.1" if parsed.hostname == "localhost" else "localhost"
+            port_part = f":{parsed.port}" if parsed.port else ""
+            alt = f"{parsed.scheme}://{alt_host}{port_part}"
+            if alt not in origins:
+                origins.append(alt)
+        for raw in self.trusted_origins_csv.split(","):
+            item = raw.strip().rstrip("/")
+            if not item:
+                continue
+            u = urlsplit(item)
+            if u.scheme in ("http", "https") and u.netloc and item not in origins:
+                origins.append(item)
+        return origins
 
 
 settings = Settings(_env_file=".env")

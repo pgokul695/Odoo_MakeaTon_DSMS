@@ -23,6 +23,7 @@ from app.core.preferences import (
     validate_preference_eligibility,
 )
 from app.core.security import audit, now, require
+from app.core.vehicle_compatibility import resolve_course_compatible_vehicle_interest
 from app.db.models import (
     Course,
     Enquiry,
@@ -424,6 +425,21 @@ def create_enquiry(data: EnquiryCreate, db: DB, m: Member, actor: Actor):
         require(False, 422, str(exc))
     enq_pref = validate_preference_eligibility(enq_gender, data.instructor_preference)
 
+    selected_course = (
+        db.scalar(select(Course).filter_by(school_id=m.school_id, id=data.course_id))
+        if data.course_id
+        else None
+    )
+    if data.course_id:
+        require(selected_course is not None, 404, "Course unavailable")
+    try:
+        vehicle_interest = resolve_course_compatible_vehicle_interest(
+            selected_course.vehicle_category if selected_course else None,
+            data.vehicle_interest,
+        )
+    except ValueError as exc:
+        require(False, 422, str(exc))
+
     code = f"ENQ-{token_hex(3).upper()}"
     enq = Enquiry(
         school_id=m.school_id,
@@ -434,7 +450,7 @@ def create_enquiry(data: EnquiryCreate, db: DB, m: Member, actor: Actor):
         email=email_norm,
         preferred_contact=data.preferred_contact,
         source=data.source,
-        vehicle_interest=data.vehicle_interest,
+        vehicle_interest=vehicle_interest,
         course_id=data.course_id,
         learner_licence_status=data.learner_licence_status,
         preferred_timings=data.preferred_timings,

@@ -17,6 +17,10 @@ from app.core.pagination import paginate_scalars, resolve_sort
 from app.core.permissions import Actor, Member, roles
 from app.core.preferences import normalize_gender, validate_preference_eligibility
 from app.core.security import audit, now, require
+from app.core.vehicle_compatibility import (
+    eligible_vehicle_categories_for_course,
+    resolve_course_compatible_vehicle_interest,
+)
 from app.db.models import (
     Course,
     Enquiry,
@@ -535,6 +539,9 @@ def get_public_interest_form(school_slug: str, form_slug: str, db: DB, ref: str 
                 "id": str(c.id),
                 "name": c.name,
                 "vehicle_category": c.vehicle_category,
+                "eligible_vehicle_categories": eligible_vehicle_categories_for_course(
+                    c.vehicle_category
+                ),
                 "pricing_model": c.pricing_model,
                 "base_price_paise": c.base_price_paise,
             }
@@ -618,15 +625,24 @@ def submit_public_interest_form(
     phone_norm = phone
 
     course_id: UUID | None = None
+    selected_course: Course | None = None
     course_raw = sanitized_answers.get("interested_course")
     if course_raw:
         try:
             cid = UUID(course_raw)
         except ValueError:
             require(False, 400, "Invalid course selection")
-        valid_ids = {c.id for c in courses}
-        require(cid in valid_ids, 400, "Selected course is not available on this form")
+        selected_course = next((c for c in courses if c.id == cid), None)
+        require(selected_course is not None, 400, "Selected course is not available on this form")
         course_id = cid
+
+    try:
+        vehicle_interest = resolve_course_compatible_vehicle_interest(
+            selected_course.vehicle_category if selected_course else None,
+            sanitized_answers.get("preferred_vehicle_category"),
+        )
+    except ValueError as exc:
+        require(False, 422, str(exc))
 
     start_date: date | None = None
     sd_raw = sanitized_answers.get("preferred_start_date")
@@ -690,7 +706,7 @@ def submit_public_interest_form(
         email=email,
         preferred_contact=sanitized_answers.get("preferred_contact_method") or ("phone" if phone else "email"),
         source=form.source_tag or "public_interest_form",
-        vehicle_interest=sanitized_answers.get("preferred_vehicle_category"),
+        vehicle_interest=vehicle_interest,
         course_id=course_id,
         preferred_timings=sanitized_answers.get("preferred_lesson_time"),
         pickup_address=sanitized_answers.get("locality_pickup_area"),

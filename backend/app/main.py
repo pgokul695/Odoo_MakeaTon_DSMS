@@ -4,6 +4,7 @@ import json
 import logging
 import shutil
 from time import monotonic
+from urllib.parse import urlsplit
 from uuid import uuid4
 
 from fastapi import FastAPI, Request, Response
@@ -150,16 +151,60 @@ async def conflict(request, exc):
 attempts = deque()
 
 
+def _extract_request_origin(request: Request) -> str | None:
+    origin = (request.headers.get("origin") or "").strip().rstrip("/")
+    if origin and origin != "null":
+        return origin
+    referer = (request.headers.get("referer") or "").strip()
+    if referer:
+        u = urlsplit(referer)
+        if u.scheme in ("http", "https") and u.netloc:
+            return f"{u.scheme}://{u.netloc}"
+    return None
+
+
 @app.middleware("http")
 async def protect(request: Request, call_next):
     rid = uuid4()
     correlation.set(rid)
     if request.method not in ("GET", "HEAD", "OPTIONS"):
-        if (
-            request.headers.get("origin") != settings.frontend_url
-            or request.headers.get("x-csrf") != "1"
-        ):
-            return JSONResponse({"detail": "Invalid request origin"}, 403)
+        is_public = request.url.path.startswith("/api/v1/public/")
+        req_origin = _extract_request_origin(request)
+        trusted = set(settings.trusted_origins)
+        if is_public:
+            # Public unauthenticated endpoints do not rely on session cookies/CSRF,
+            # but still reject untrusted browser origins when Origin/Referer is present.
+            if req_origin is not None and req_origin not in trusted:
+                logger.warning(
+                    json.dumps(
+                        {
+                            "event": "origin.rejected",
+                            "scope": "public",
+                            "request_id": str(rid),
+                            "path": request.url.path,
+                            "origin": request.headers.get("origin"),
+                            "referer": request.headers.get("referer"),
+                            "host": request.headers.get("host"),
+                        }
+                    )
+                )
+                return JSONResponse({"detail": "Invalid request origin"}, 403)
+        else:
+            if req_origin not in trusted or request.headers.get("x-csrf") != "1":
+                logger.warning(
+                    json.dumps(
+                        {
+                            "event": "origin.rejected",
+                            "scope": "protected",
+                            "request_id": str(rid),
+                            "path": request.url.path,
+                            "origin": request.headers.get("origin"),
+                            "has_csrf": request.headers.get("x-csrf") == "1",
+                            "host": request.headers.get("host"),
+                        }
+                    )
+                )
+                return JSONResponse({"detail": "Invalid request origin"}, 403)
         ip = request.client.host if request.client else "unknown"
         now = monotonic()
         while attempts and attempts[0][0] < now - 60:
@@ -195,7 +240,7 @@ async def protect(request: Request, call_next):
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[settings.frontend_url],
+    allow_origins=settings.trusted_origins,
     allow_credentials=True,
     allow_methods=["GET", "POST", "PATCH", "PUT"],
     allow_headers=["content-type", "x-csrf"],

@@ -90,3 +90,27 @@ def instructor_supports_vehicle(
     if vc in cats:
         return True
     return False
+
+
+def eligible_vehicle_categories_for_course(
+    course_category: str | None,
+) -> list[str]:
+    cat = (course_category or "").strip().lower()
+    if cat in ("car", "two_wheeler", "heavy_vehicle"):
+        return [cat]
+    return ["car", "two_wheeler", "heavy_vehicle"]
+
+
+def resolve_course_compatible_vehicle_interest(
+    course_category: str | None,
+    requested_interest: str | None,
+) -> str | None:
+    req = (requested_interest or "").strip().lower() or None
+    if not course_category:
+        return req
+    eligible = eligible_vehicle_categories_for_course(course_category)
+    if req is None:
+        return eligible[0] if len(eligible) == 1 else None
+    if req not in eligible:
+        raise ValueError("Select a vehicle category compatible with your chosen course.")
+    return req
