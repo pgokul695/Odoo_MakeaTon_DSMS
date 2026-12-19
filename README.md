@@ -6,6 +6,62 @@ The platform is designed for both independent driving schools and growing multi-
 
 ---
 
+## Demo Access
+
+- **Live Deployment**: [https://firstgear.gokulp.online](https://firstgear.gokulp.online)
+
+FirstGear provides two isolated demonstration organizations with synthetic operational data:
+
+- **FirstGear Driving School** — standard driving school operations (core admissions, scheduling, fleet, finance, learning and BI).
+- **FirstGear Driving Academy** — multi-branch operations with all implemented extensions enabled.
+
+> **Credential Notice**: The passwords listed below (`Gear-demo-2026!` and `Gear-ext-2026!`) are the **default local development passwords** created by the repository seed scripts. The live public deployment at `https://firstgear.gokulp.online` uses separately rotated demonstration passwords provided for evaluation; do not commit or publish deployment secrets.
+
+### Standard Demonstration Accounts (`FirstGear Driving School`)
+
+Start with the **Owner** account (`firstgear.owner@example.com`) for full evaluation access across all standard modules. A separate **Hilltop Driving School** (`hilltop`) tenant is also seeded for tenant isolation testing.
+
+| Role | Email |
+| --- | --- |
+| **Owner** *(Recommended)* | [firstgear.owner@example.com](mailto:firstgear.owner@example.com) |
+| Administrator | [firstgear.admin@example.com](mailto:firstgear.admin@example.com) |
+| Office Staff | [firstgear.office@example.com](mailto:firstgear.office@example.com) |
+| Instructor | [firstgear.isha@example.com](mailto:firstgear.isha@example.com) |
+| Instructor | [firstgear.rahul@example.com](mailto:firstgear.rahul@example.com) |
+| Learner | [firstgear.arya@example.com](mailto:firstgear.arya@example.com) |
+| Learner | [firstgear.dev@example.com](mailto:firstgear.dev@example.com) |
+| Parent | [firstgear.maya@example.com](mailto:firstgear.maya@example.com) |
+| Parent | [firstgear.sam@example.com](mailto:firstgear.sam@example.com) |
+
+- **Default local development password**: `Gear-demo-2026!`
+
+### Extension Demonstration Accounts (`FirstGear Driving Academy`)
+
+Start with the **Owner** account (`extensions.owner@example.com`) to evaluate multi-branch and extended operations. This organization demonstrates:
+
+- Kakkanad, Edappally and Aluva branches
+- Simulator management
+- Garage and workshop management
+- Staff management and payroll
+- Advanced accounting
+- Multi-branch operations
+- Six months of interconnected historical records
+
+| Role | Email |
+| --- | --- |
+| **Owner** *(Recommended)* | [extensions.owner@example.com](mailto:extensions.owner@example.com) |
+| Administrator | [extensions.admin@example.com](mailto:extensions.admin@example.com) |
+| Branch Manager | [extensions.manager@example.com](mailto:extensions.manager@example.com) |
+| Office Staff | [extensions.office@example.com](mailto:extensions.office@example.com) |
+| Instructor | [extensions.instructor@example.com](mailto:extensions.instructor@example.com) |
+| Mechanic | [extensions.mechanic@example.com](mailto:extensions.mechanic@example.com) |
+| Learner | [extensions.learner@example.com](mailto:extensions.learner@example.com) |
+| Parent | [extensions.parent@example.com](mailto:extensions.parent@example.com) |
+
+- **Default local development password**: `Gear-ext-2026!`
+
+---
+
 ## 1. Project Overview
 
 FirstGear provides end-to-end operational management for driving schools through role-specific workspaces for school owners, administrators, office staff, instructors, mechanics, learners and parents. Every workflow is backed by server-enforced PostgreSQL tenant isolation, append-only audit trails, transactional state transitions and concurrency-safe resource allocation.
@@ -129,13 +185,13 @@ flowchart LR
 
 ### Optional Extensions
 
-| Extension | Purpose | Branch Availability |
+| Extension | Purpose | Availability |
 | --- | --- | --- |
-| Garage & Workshop Management (`garage`) | Work orders, diagnostics, spare-parts inventory and post-repair safety release | `main` & `feature/extended-operations` |
-| Simulator Management (`simulator`) | Simulator bay inventory, non-conflicting session booking and competency scoring | `feature/extended-operations` |
-| Staff Management & Payroll (`payroll`) | Fixed/hourly/per-lesson/hybrid compensation, attendance, Draft→Review→Approved→Paid runs, payslips and CSV export | `feature/extended-operations` |
-| Advanced Accounting (`accounting_advanced`) | Double-entry Chart of Accounts, Journal Entries, reversals, GL, Trial Balance, P&L, Balance Sheet, Ageing and Reconciliation | `feature/extended-operations` |
-| Multi-Branch Operations (`multi_branch`) | Branch CRUD, branch-scoped `BranchMembership`, header branch filter, vehicle/learner transfers and comparative analytics | `feature/extended-operations` |
+| Garage & Workshop Management (`garage`) | Work orders, diagnostics, spare-parts inventory and post-repair safety release | `main` (optional per school) |
+| Simulator Management (`simulator`) | Simulator bay inventory, non-conflicting session booking and competency scoring | `main` (optional per school) |
+| Staff Management & Payroll (`payroll`) | Fixed/hourly/per-lesson/hybrid compensation, attendance, Draft→Review→Approved→Paid runs, payslips and CSV export | `main` (optional per school) |
+| Advanced Accounting (`accounting_advanced`) | Double-entry Chart of Accounts, Journal Entries, reversals, GL, Trial Balance, P&L, Balance Sheet, Ageing and Reconciliation | `main` (optional per school) |
+| Multi-Branch Operations (`multi_branch`) | Branch CRUD, branch-scoped `BranchMembership`, header branch filter, vehicle/learner transfers and comparative analytics | `main` (optional per school) |
 
 > **Note:** Scheduling, route optimization and business intelligence reports are **core capabilities**, not optional extensions. `referrals_advanced` remains `planned` (`visible=False`) and cannot be enabled. Telegram, WhatsApp and Twilio are not implemented; email (Resend / local `.outbox`) and in-app notifications are used instead.
 
@@ -382,33 +438,35 @@ Endpoints:
 
 ---
 
-## 12. Demo Environment
+## 12. Demo Provisioning
+
+All demonstration seeders are restricted to non-production environments and populate synthetic data only.
 
 ### Standard Demonstration School (`FirstGear Driving School`)
 
-Provisioned via `uv run python -m app.seed` (see [demo-guide.md](docs/demo-guide.md)):
-- Schools: `firstgear` (open registration enabled) and `hilltop` (tenant isolation verification).
-- Development password: `Gear-demo-2026!` (overrideable in development workflows).
-- Accounts: `firstgear.owner@example.com`, `firstgear.admin@example.com`, `firstgear.office@example.com`, `firstgear.isha@example.com` (instructor), `firstgear.rahul@example.com` (instructor), `firstgear.arya@example.com` (student), `firstgear.dev@example.com` (student), `firstgear.maya@example.com` (parent), `firstgear.sam@example.com` (parent).
-
-### Multi-Branch Extension Demonstration School (`FirstGear Driving Academy`, `feature/extended-operations`)
-
-Provisioned via the dedicated developer CLI (blocked in production):
-
 ```sh
-cd backend
-uv run python -m app.scripts.seed_extensions_demo --reset
+cd backend && uv run python -m app.seed
 ```
 
-- Configurable password via `EXTENSIONS_DEMO_PASSWORD` (dev default: `Gear-ext-2026!`).
-- Provisions `Kakkanad — Main Branch`, `Edappally Branch` and `Aluva Branch` with 8 role accounts (`extensions.owner@example.com`, `extensions.admin@example.com`, `extensions.manager@example.com`, `extensions.office@example.com`, `extensions.instructor@example.com`, `extensions.mechanic@example.com`, `extensions.learner@example.com`, `extensions.parent@example.com`), 6 months of historical records and reconciled accounting entries. See [extensions-demo-guide.md](docs/extensions-demo-guide.md).
+- Seeds `firstgear` (open registration enabled) and `hilltop` (tenant isolation verification) with the default local development password `Gear-demo-2026!`. See [docs/demo-guide.md](docs/demo-guide.md).
+
+### Multi-Branch Extension Demonstration School (`FirstGear Driving Academy`)
+
+```sh
+cd backend && uv run python -m app.scripts.seed_extensions_demo
+```
+
+- Seeds `Kakkanad — Main Branch`, `Edappally Branch` and `Aluva Branch`, 8 role accounts, 6 months of historical records and reconciled accounting entries (configurable password via `EXTENSIONS_DEMO_PASSWORD`; default local development password `Gear-ext-2026!`). See [docs/extensions-demo-guide.md](docs/extensions-demo-guide.md).
+- **Destructive reset (demonstration tenant only)**: Pass `--reset` only when you intentionally want to wipe and re-create `FirstGear Driving Academy` records (`uv run python -m app.scripts.seed_extensions_demo --reset`). It is scoped to the `FirstGear Driving Academy` tenant and should not be used as the default provisioning command.
+
+For production deployment instructions, see [docs/deployment.md](docs/deployment.md).
 
 ---
 
 ## 13. Testing and Benchmarks
 
 ```sh
-# Backend PostgreSQL-backed suite (86 passed on feature/extended-operations)
+# Backend PostgreSQL-backed suite
 cd backend
 TEST_DATABASE_URL='postgresql+psycopg://driving_school_test:YOUR_TEST_PASSWORD@localhost:5432/driving_school_test' uv run pytest -q
 
@@ -430,7 +488,7 @@ See [testing.md](docs/testing.md) and [performance-results.md](docs/performance-
 - **Password hashing**: Argon2id (`argon2-cffi`).
 - **Session management**: HTTP-only `SameSite=Lax` JWT cookies with `session.version` revocation on password change or account deactivation.
 - **CSRF & Origin checks**: All state-changing requests enforce trusted `Origin` and `X-CSRF: 1` header validation (public interest forms allow anonymous submission from trusted origins).
-- **Tenant & branch isolation**: Every operational query filters by `school_id`; composite foreign keys prevent cross-school references; on `feature/extended-operations`, `BranchMembership` restricts branch-scoped staff to assigned branches.
+- **Tenant & branch isolation**: Every operational query filters by `school_id`; composite foreign keys prevent cross-school references; `BranchMembership` restricts branch-scoped staff to assigned branches.
 - **Scheduling conflict prevention**: PostgreSQL `btree_gist` exclusion constraints + advisory locking prevent concurrent double-booking.
 - **Financial & payment integrity**: Integer-paise monetary arithmetic, server-calculated invoice balances, HMAC-SHA256 Razorpay signature verification, and balanced double-entry journal postings with immutable posted entries and explicit reversals.
 - **Audit trail**: Append-only `audit_log` records security, membership, financial, scheduling and administrative mutations with request ID and actor metadata.
@@ -451,7 +509,6 @@ See [testing.md](docs/testing.md) and [performance-results.md](docs/performance-
 
 - **Synthetic Government Service**: `services/mock-morth` serves synthetic VAHAN, SARATHI and eChallan data; official NAPIX/RTO connectivity is not enabled.
 - **Payment Gateway**: Verified in Razorpay Test Mode; live merchant settlement requires production Razorpay credentials and KYC approval.
-- **Branch Status**: `Garage & Workshop Management` is available on `main`; `Simulator Management`, `Staff Management & Payroll`, `Advanced Accounting` and `Multi-Branch Operations` are implemented on `feature/extended-operations` and not yet merged into `main`.
 - **Routing & OCR Dependencies**: Live road-network routing requires a self-hosted OSRM instance (`OSRM_BASE_URL`); otherwise approximate geographic circuity is used. Image OCR requires `tesseract-ocr` installed on the host.
 - **Platform Support**: Responsive web application only; native iOS and Android applications are not implemented.
 - **Statutory Scope**: Accounting and payroll modules support operational tracking and double-entry reconciliation, not statutory GST e-filing or automated bank salary disbursements.
