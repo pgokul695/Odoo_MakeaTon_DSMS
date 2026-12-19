@@ -19,6 +19,7 @@ TEST_DATABASE_URL='postgresql+psycopg://driving_school_test:YOUR_TEST_PASSWORD@l
 - `backend/tests/test_phase9.py`: Analytics overview, capacity planning, optimization comparison, scoped CSV export, `/health` & `/system/status`, and document extraction review syncing `LicenceJourney`.
 - `backend/tests/test_scalability.py`: SQL-level pagination contract (`page`, `page_size` clamped to 100, `total_pages`, `has_next`, `has_previous`), out-of-first-page search, full-dataset sorting, multi-filters, stable tiebreaker ordering, cross-school isolation, and role restrictions across `/paged` endpoints.
 - `backend/tests/test_interest_forms.py`: Expression of Interest form lifecycle (create, unsafe HTML rejection, publish, unpublish), unauthenticated public GET/POST, inactive course filtering, idempotency, duplicate detection without public leakage, honeypot spam protection, referral attribution, staff notifications, and acknowledgement emails.
+- `backend/tests/test_reports_bi.py`: PostgreSQL-aggregated BI reporting endpoints (`overview`, `admissions`, `finance`, `scheduling`, `instructors`, `fleet`, `learning`, `routing`, `export`), cohort conversion math, synthetic test exclusion from official pass rates, role denial, and metadata-rich CSV export.
 
 ## Alembic Migration Verification
 

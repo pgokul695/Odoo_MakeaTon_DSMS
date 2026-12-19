@@ -37,6 +37,7 @@ from app.modules import (
     notifications,
     recovery,
     referrals,
+    reports_bi,
     routing,
     scheduling,
     scheduling_prep,
@@ -73,6 +74,7 @@ for router in [
     learning.router,
     licences.router,
     analytics.router,
+    reports_bi.router,
 ]:
     app.include_router(router, prefix="/api/v1")
 

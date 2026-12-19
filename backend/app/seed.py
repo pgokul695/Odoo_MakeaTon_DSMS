@@ -24,18 +24,23 @@ from app.db.models import (
     InterestForm,
     InterestFormSubmission,
     InventoryPart,
+    Invoice,
     Learner,
     LicenceJourney,
     MaintenanceRecord,
     Membership,
+    Payment,
     Question,
     QuestionVersion,
     ReferralCode,
+    ScheduleOptimizationProposal,
+    ScheduledLesson,
     School,
     SchoolExtension,
     User,
     Vehicle,
     VehicleCustodianAssignment,
+    VehicleExpense,
     VehicleIncident,
     VehicleInspection,
     WorkOrder,
@@ -719,6 +724,144 @@ def _seed_interest_forms_data(db: Session, s: School, ids: dict, owner):
     ])
 
 
+def _seed_6m_analytics_history(db: Session, s: School, ids: dict, owner):
+    """Idempotently seed 6 months of coherent operational history for BI charts."""
+    if db.scalar(select(Enquiry).filter_by(school_id=s.id, enquiry_code="FG-HIST-ENQ-001")):
+        return
+
+    car_course = db.scalar(select(Course).filter_by(school_id=s.id, code="CAR-STD"))
+    tw_course = db.scalar(select(Course).filter_by(school_id=s.id, code="TW-STD"))
+    veh = db.scalar(select(Vehicle).filter_by(school_id=s.id, vehicle_category="car"))
+    ref_isha = db.scalar(select(ReferralCode).filter_by(school_id=s.id, owner_member_id=ids["isha"]))
+    base_now = now()
+
+    sources = ["public_interest_form", "referral", "walk_in", "phone"]
+    for m_idx in range(6):
+        days_ago = 165 - m_idx * 28
+        ts = base_now - timedelta(days=days_ago)
+        for j in range(4):
+            seq = m_idx * 4 + j + 1
+            src = sources[(m_idx + j) % 4]
+            converted = src in ("referral", "public_interest_form") or j % 2 == 0
+            enq = Enquiry(
+                school_id=s.id,
+                enquiry_code=f"FG-HIST-ENQ-{seq:03d}",
+                name=f"Historical Prospect {seq:03d}",
+                phone=f"98460{seq:05d}",
+                phone_normalized=f"98460{seq:05d}",
+                source=src,
+                vehicle_interest="car" if j % 3 != 0 else "two_wheeler",
+                course_id=car_course.id if (j % 3 != 0 and car_course) else (tw_course.id if tw_course else None),
+                assigned_member_id=ids["office"],
+                referral_code_id=ref_isha.id if (src == "referral" and ref_isha) else None,
+                status="CONVERTED" if converted else ("NOT_INTERESTED" if j == 3 else "CONTACTED"),
+                created=ts + timedelta(days=j * 3),
+            )
+            db.add(enq)
+
+        c_obj = car_course if (m_idx % 2 == 0 and car_course) else (tw_course or car_course)
+        if c_obj:
+            enr = Enrollment(
+                school_id=s.id,
+                enrollment_code=f"FG-HIST-ENR-{m_idx + 1:02d}",
+                learner_id=ids["arya"] if m_idx % 2 == 0 else ids["dev"],
+                course_id=c_obj.id,
+                course_snapshot={"name": c_obj.name, "code": c_obj.code},
+                agreed_price_paise=c_obj.base_price_paise,
+                status="COMPLETED" if m_idx < 4 else "ACTIVE",
+                created_by_member_id=ids["owner"],
+                created=ts + timedelta(days=4),
+            )
+            db.add(enr)
+            db.flush()
+
+            inv = Invoice(
+                school_id=s.id,
+                learner_id=enr.learner_id,
+                enrollment_id=enr.id,
+                invoice_number=f"FG-HIST-INV-{m_idx + 1:02d}",
+                billing_category="course_enrollment",
+                document_status="ISSUED",
+                issue_date=(ts + timedelta(days=4)).date(),
+                due_date=(ts + timedelta(days=18)).date(),
+                subtotal_paise=c_obj.base_price_paise,
+                total_paise=c_obj.base_price_paise,
+                paid_paise=c_obj.base_price_paise if m_idx < 5 else c_obj.base_price_paise // 2,
+                created_by_member_id=ids["owner"],
+                created=ts + timedelta(days=4),
+            )
+            db.add(inv)
+            db.flush()
+
+            db.add(
+                Payment(
+                    school_id=s.id,
+                    learner_id=enr.learner_id,
+                    invoice_id=inv.id,
+                    receipt_number=f"FG-HIST-RCP-{m_idx + 1:02d}",
+                    amount_paise=inv.paid_paise,
+                    allocated_paise=inv.paid_paise,
+                    method="upi" if m_idx % 2 == 0 else "cash",
+                    source="manual_office",
+                    received_at=ts + timedelta(days=5),
+                    recorded_by_member_id=ids["office"],
+                )
+            )
+
+            for k, hr in enumerate([8, 9, 17, 18]):
+                l_start = (ts + timedelta(days=6 + k)).replace(hour=hr, minute=0, second=0, microsecond=0)
+                db.add(
+                    ScheduledLesson(
+                        school_id=s.id,
+                        lesson_code=f"FG-HIST-LSN-{m_idx + 1:02d}-{k + 1}",
+                        learner_id=enr.learner_id,
+                        enrollment_id=enr.id,
+                        instructor_id=ids["isha"] if k % 2 == 0 else ids["rahul"],
+                        vehicle_id=veh.id if veh else None,
+                        activity_type="practical_driving",
+                        planned_start_at=l_start,
+                        planned_end_at=l_start + timedelta(minutes=45),
+                        status="CANCELLED" if (m_idx == 2 and k == 3) else "COMPLETED",
+                        booking_source="staff",
+                        created_by_member_id=ids["office"],
+                    )
+                )
+
+        if veh:
+            db.add_all([
+                VehicleExpense(
+                    school_id=s.id,
+                    vehicle_id=veh.id,
+                    category="fuel",
+                    amount_paise=120000 + m_idx * 15000,
+                    occurred_at=(ts + timedelta(days=10)).date(),
+                    recorded_by_member_id=ids["office"],
+                ),
+                VehicleExpense(
+                    school_id=s.id,
+                    vehicle_id=veh.id,
+                    category="maintenance",
+                    amount_paise=250000 if m_idx in (1, 4) else 60000,
+                    occurred_at=(ts + timedelta(days=12)).date(),
+                    recorded_by_member_id=ids["office"],
+                ),
+            ])
+
+        db.add(
+            ScheduleOptimizationProposal(
+                school_id=s.id,
+                target_date=(ts + timedelta(days=7)).date(),
+                horizon_end=(ts + timedelta(days=7)).date(),
+                status="APPLIED" if m_idx < 5 else "DRAFT",
+                baseline_summary={"deadhead_km": 42.5 + m_idx * 2, "deadhead_minutes": 95, "served_count": 18},
+                proposed_summary={"deadhead_km": 24.0 + m_idx, "deadhead_minutes": 56, "served_count": 18},
+                changes=[],
+                base_schedule_version=1,
+                created_by_member_id=ids["owner"],
+            )
+        )
+
+
 def seed(db):
     if settings.app_env not in ("development", "test"):
         raise RuntimeError("Only development and test databases may be seeded")
@@ -740,6 +883,7 @@ def seed(db):
                 _seed_phase5_school_data(db, s, ids, owner)
                 _seed_phase8_school_data(db, s, ids)
                 _seed_interest_forms_data(db, s, ids, owner)
+                _seed_6m_analytics_history(db, s, ids, owner)
             continue
         s = School(
             slug=slug,
@@ -784,6 +928,7 @@ def seed(db):
         _seed_phase5_school_data(db, s, ids, owner)
         _seed_phase8_school_data(db, s, ids)
         _seed_interest_forms_data(db, s, ids, owner)
+        _seed_6m_analytics_history(db, s, ids, owner)
 
 
 if __name__ == "__main__":
