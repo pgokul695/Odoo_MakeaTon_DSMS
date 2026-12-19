@@ -18,6 +18,7 @@ from app.db.models import (
     Learner,
     Membership,
     ReferralCode,
+    ScheduledLesson,
     School,
     TransportRecord,
     User,
@@ -462,8 +463,54 @@ def _search_garage(
     return out[:limit]
 
 
+def _search_lessons(
+    db: Session, m: Membership, actor: User, q: str, limit: int
+) -> list[SearchResultItem]:
+    r = roles(db, m)
+    pattern = f"%{q}%"
+    stmt = select(ScheduledLesson).filter(
+        ScheduledLesson.school_id == m.school_id,
+        or_(
+            ScheduledLesson.lesson_code.ilike(pattern),
+            ScheduledLesson.activity_type.ilike(pattern),
+        ),
+    )
+    if r & {"owner", "admin", "office"}:
+        pass
+    elif "instructor" in r:
+        stmt = stmt.filter(ScheduledLesson.instructor_id == m.id)
+    elif "student" in r:
+        stmt = stmt.filter(ScheduledLesson.learner_id == m.id)
+    elif "parent" in r:
+        linked = list(
+            db.scalars(
+                select(Guardian.learner_id).filter_by(
+                    school_id=m.school_id, parent_id=m.id, active=True
+                )
+            ).all()
+        )
+        if not linked:
+            return []
+        stmt = stmt.filter(ScheduledLesson.learner_id.in_(linked))
+    else:
+        return []
+    rows = db.scalars(stmt.order_by(ScheduledLesson.planned_start_at.desc()).limit(limit)).all()
+    return [
+        SearchResultItem(
+            entity_type="lesson",
+            entity_id=str(l.id),
+            title=f"{l.lesson_code} · {l.activity_type.replace('_', ' ')}",
+            subtitle=f"{l.status} · {l.planned_start_at.strftime('%Y-%m-%d %H:%M')}",
+            route="/schedule",
+            metadata={"status": l.status},
+        )
+        for l in rows
+    ]
+
+
 for _builtin in (
     _search_learners,
+    _search_lessons,
     _search_enquiries,
     _search_enrollments,
     _search_vehicles,

@@ -557,12 +557,18 @@ def get_entitlements(enrollment_id: UUID, db: DB, m: Member):
             .filter_by(school_id=m.school_id, entitlement_id=row.id)
             .order_by(EntitlementAdjustment.created.desc())
         ).all()
-        remaining = row.purchased_count + row.adjusted_count - row.consumed_count
+        remaining = (
+            row.purchased_count
+            + row.adjusted_count
+            - row.reserved_count
+            - row.consumed_count
+        )
         items.append(
             {
                 "id": str(row.id),
                 "activity_type": row.activity_type,
                 "purchased_count": row.purchased_count,
+                "reserved_count": row.reserved_count,
                 "consumed_count": row.consumed_count,
                 "adjusted_count": row.adjusted_count,
                 "remaining_balance": remaining,
@@ -611,7 +617,13 @@ def adjust_entitlement(
         .with_for_update()
     )
     require(ent is not None, 404, "Entitlement not found for this activity type")
-    new_balance = ent.purchased_count + ent.adjusted_count + data.delta - ent.consumed_count
+    new_balance = (
+        ent.purchased_count
+        + ent.adjusted_count
+        + data.delta
+        - ent.reserved_count
+        - ent.consumed_count
+    )
     require(new_balance >= 0, 422, "Resulting lesson balance cannot be negative")
     ent.adjusted_count += data.delta
     db.add(

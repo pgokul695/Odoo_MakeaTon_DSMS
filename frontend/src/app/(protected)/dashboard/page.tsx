@@ -47,6 +47,7 @@ export default function DashboardPage() {
   const bodyWidgets = visibleWidgets.filter((id) => id !== "quick_links");
   const primaryIds = new Set([
     "action_centre",
+    "schedule_overview",
     "fleet_overview",
     "garage_overview",
     "availability_overview",

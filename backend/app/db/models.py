@@ -10,7 +10,9 @@ from sqlalchemy import (
     ForeignKeyConstraint,
     UniqueConstraint,
     func,
+    text,
 )
+from sqlalchemy.dialects.postgresql import ExcludeConstraint
 from sqlalchemy.orm import DeclarativeBase, Mapped
 from sqlalchemy.orm import mapped_column as col
 
@@ -46,6 +48,12 @@ class School(Base):
     longitude: Mapped[float | None]
     location_source: Mapped[str | None]
     location_updated_at: Mapped[datetime | None]
+    operating_start_time: Mapped[str] = col(default="06:00", server_default="06:00")
+    operating_end_time: Mapped[str] = col(default="20:00", server_default="20:00")
+    slot_increment_minutes: Mapped[int] = col(default=15, server_default="15")
+    default_turnaround_minutes: Mapped[int] = col(default=5, server_default="5")
+    booking_freeze_hours: Mapped[int] = col(default=1, server_default="1")
+    schedule_version: Mapped[int] = col(default=1, server_default="1")
 
 
 class Tenant:
@@ -93,6 +101,12 @@ class Instructor(Profile, Base):
     longitude: Mapped[float | None]
     location_source: Mapped[str | None]
     location_updated_at: Mapped[datetime | None]
+    operating_start_time: Mapped[str] = col(default="06:00", server_default="06:00")
+    operating_end_time: Mapped[str] = col(default="20:00", server_default="20:00")
+    slot_increment_minutes: Mapped[int] = col(default=15, server_default="15")
+    default_turnaround_minutes: Mapped[int] = col(default=5, server_default="5")
+    booking_freeze_hours: Mapped[int] = col(default=1, server_default="1")
+    schedule_version: Mapped[int] = col(default=1, server_default="1")
     notes: Mapped[str | None]
     __table_args__ = (
         member_fk("member_id"),
@@ -120,6 +134,12 @@ class Learner(Profile, Base):
     longitude: Mapped[float | None]
     location_source: Mapped[str | None]
     location_updated_at: Mapped[datetime | None]
+    operating_start_time: Mapped[str] = col(default="06:00", server_default="06:00")
+    operating_end_time: Mapped[str] = col(default="20:00", server_default="20:00")
+    slot_increment_minutes: Mapped[int] = col(default=15, server_default="15")
+    default_turnaround_minutes: Mapped[int] = col(default=5, server_default="5")
+    booking_freeze_hours: Mapped[int] = col(default=1, server_default="1")
+    schedule_version: Mapped[int] = col(default=1, server_default="1")
     notes: Mapped[str | None]
     __table_args__ = (
         member_fk("member_id"),
@@ -388,6 +408,7 @@ class TrialRequest(Tenant, Base):
     status: Mapped[str] = col(default="REQUESTED", server_default="REQUESTED")
     notes: Mapped[str | None]
     outcome: Mapped[str | None]
+    scheduled_lesson_id: Mapped[UUID | None]
     __table_args__ = (
         ForeignKeyConstraint(
             ["school_id", "enquiry_id"], ["enquiries.school_id", "enquiries.id"]
@@ -626,6 +647,7 @@ class EnrollmentEntitlement(Tenant, Base):
     enrollment_id: Mapped[UUID]
     activity_type: Mapped[str]
     purchased_count: Mapped[int]
+    reserved_count: Mapped[int] = col(default=0, server_default="0")
     consumed_count: Mapped[int] = col(default=0, server_default="0")
     adjusted_count: Mapped[int] = col(default=0, server_default="0")
     __table_args__ = (
@@ -633,7 +655,10 @@ class EnrollmentEntitlement(Tenant, Base):
             ["school_id", "enrollment_id"], ["enrollments.school_id", "enrollments.id"]
         ),
         UniqueConstraint("school_id", "enrollment_id", "activity_type"),
-        CheckConstraint("purchased_count + adjusted_count - consumed_count >= 0"),
+        CheckConstraint("reserved_count >= 0 and consumed_count >= 0"),
+        CheckConstraint(
+            "purchased_count + adjusted_count - reserved_count - consumed_count >= 0"
+        ),
     )
 
 
@@ -728,6 +753,12 @@ class Vehicle(Tenant, Base):
     longitude: Mapped[float | None]
     location_source: Mapped[str | None]
     location_updated_at: Mapped[datetime | None]
+    operating_start_time: Mapped[str] = col(default="06:00", server_default="06:00")
+    operating_end_time: Mapped[str] = col(default="20:00", server_default="20:00")
+    slot_increment_minutes: Mapped[int] = col(default=15, server_default="15")
+    default_turnaround_minutes: Mapped[int] = col(default=5, server_default="5")
+    booking_freeze_hours: Mapped[int] = col(default=1, server_default="1")
+    schedule_version: Mapped[int] = col(default=1, server_default="1")
     notes: Mapped[str | None]
     updated: Mapped[datetime] = col(server_default=func.now(), onupdate=func.now())
     __table_args__ = (
@@ -966,6 +997,12 @@ class ChallanRecord(Tenant, Base):
     longitude: Mapped[float | None]
     location_source: Mapped[str | None]
     location_updated_at: Mapped[datetime | None]
+    operating_start_time: Mapped[str] = col(default="06:00", server_default="06:00")
+    operating_end_time: Mapped[str] = col(default="20:00", server_default="20:00")
+    slot_increment_minutes: Mapped[int] = col(default=15, server_default="15")
+    default_turnaround_minutes: Mapped[int] = col(default=5, server_default="5")
+    booking_freeze_hours: Mapped[int] = col(default=1, server_default="1")
+    schedule_version: Mapped[int] = col(default=1, server_default="1")
     notes: Mapped[str | None]
     __table_args__ = (
         UniqueConstraint("school_id", "challan_number"),
@@ -1002,4 +1039,170 @@ class TravelMatrixCache(Base):
     retrieved_at: Mapped[datetime] = col(server_default=func.now())
     __table_args__ = (
         UniqueConstraint("origin_key", "dest_key", "profile", "provider"),
+    )
+
+
+class ScheduledLesson(Tenant, Base):
+    __tablename__ = "scheduled_lessons"
+    lesson_code: Mapped[str]
+    activity_type: Mapped[str]
+    booking_source: Mapped[str] = col(default="office", server_default="office")
+    status: Mapped[str] = col(default="CONFIRMED", server_default="CONFIRMED")
+    planned_start_at: Mapped[datetime]
+    planned_end_at: Mapped[datetime]
+    actual_start_at: Mapped[datetime | None]
+    actual_end_at: Mapped[datetime | None]
+    learner_id: Mapped[UUID]
+    enrollment_id: Mapped[UUID | None]
+    trial_request_id: Mapped[UUID | None]
+    instructor_id: Mapped[UUID | None]
+    vehicle_id: Mapped[UUID | None]
+    group_session_id: Mapped[UUID | None]
+    max_participants: Mapped[int] = col(default=1, server_default="1")
+    pickup_label: Mapped[str | None]
+    pickup_lat: Mapped[float | None]
+    pickup_lon: Mapped[float | None]
+    dropoff_label: Mapped[str | None]
+    dropoff_lat: Mapped[float | None]
+    dropoff_lon: Mapped[float | None]
+    dropoff_estimated: Mapped[bool] = col(default=True, server_default="true")
+    cancellation_hours_snapshot: Mapped[int] = col(default=3, server_default="3")
+    entitlement_reserved: Mapped[bool] = col(default=False, server_default="false")
+    entitlement_consumed: Mapped[bool] = col(default=False, server_default="false")
+    locked: Mapped[bool] = col(default=False, server_default="false")
+    schedule_version: Mapped[int] = col(default=1, server_default="1")
+    rescheduled_from_lesson_id: Mapped[UUID | None]
+    cancellation_reason: Mapped[str | None]
+    cancelled_by_category: Mapped[str | None]
+    execution_notes: Mapped[str | None]
+    created_by_member_id: Mapped[UUID]
+    idempotency_key: Mapped[str | None]
+    updated: Mapped[datetime] = col(server_default=func.now(), onupdate=func.now())
+    __table_args__ = (
+        UniqueConstraint("school_id", "id"),
+        UniqueConstraint("school_id", "lesson_code"),
+        UniqueConstraint("school_id", "idempotency_key"),
+        ForeignKeyConstraint(
+            ["school_id", "learner_id"], ["learners.school_id", "learners.member_id"]
+        ),
+        ForeignKeyConstraint(
+            ["school_id", "enrollment_id"], ["enrollments.school_id", "enrollments.id"]
+        ),
+        ForeignKeyConstraint(
+            ["school_id", "instructor_id"],
+            ["instructors.school_id", "instructors.member_id"],
+        ),
+        ForeignKeyConstraint(
+            ["school_id", "vehicle_id"], ["vehicles.school_id", "vehicles.id"]
+        ),
+        member_fk("created_by_member_id"),
+        CheckConstraint("planned_end_at > planned_start_at"),
+        CheckConstraint("max_participants >= 1"),
+    )
+
+
+class ResourceReservation(Tenant, Base):
+    __tablename__ = "resource_reservations"
+    lesson_id: Mapped[UUID]
+    resource_type: Mapped[str]  # learner | instructor | vehicle | simulator | room
+    resource_id: Mapped[UUID]
+    start_at: Mapped[datetime]
+    end_at: Mapped[datetime]
+    reservation_kind: Mapped[str] = col(default="teaching", server_default="teaching")
+    capacity_group_id: Mapped[UUID | None]
+    active: Mapped[bool] = col(default=True, server_default="true")
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["school_id", "lesson_id"],
+            ["scheduled_lessons.school_id", "scheduled_lessons.id"],
+            ondelete="CASCADE",
+        ),
+        CheckConstraint("end_at > start_at"),
+        ExcludeConstraint(
+            (text("school_id"), "="),
+            (text("resource_type"), "="),
+            (text("resource_id"), "="),
+            (text("tstzrange(start_at, end_at, '[)')"), "&&"),
+            name="uq_resource_reservation_no_overlap",
+            using="gist",
+            where=text("active = true AND capacity_group_id IS NULL"),
+        ),
+    )
+
+
+class LessonStatusHistory(Tenant, Base):
+    __tablename__ = "lesson_status_history"
+    lesson_id: Mapped[UUID]
+    from_status: Mapped[str | None]
+    to_status: Mapped[str]
+    changed_by_member_id: Mapped[UUID]
+    note: Mapped[str | None]
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["school_id", "lesson_id"],
+            ["scheduled_lessons.school_id", "scheduled_lessons.id"],
+            ondelete="CASCADE",
+        ),
+        member_fk("changed_by_member_id"),
+    )
+
+
+class ScheduleRecoveryCase(Tenant, Base):
+    __tablename__ = "schedule_recovery_cases"
+    trigger_type: Mapped[str]
+    trigger_resource_type: Mapped[str]
+    trigger_resource_id: Mapped[UUID]
+    affected_lesson_id: Mapped[UUID]
+    status: Mapped[str] = col(default="PENDING", server_default="PENDING")
+    attempts: Mapped[int] = col(default=0, server_default="0")
+    proposed_instructor_id: Mapped[UUID | None]
+    proposed_vehicle_id: Mapped[UUID | None]
+    proposed_start_at: Mapped[datetime | None]
+    proposed_end_at: Mapped[datetime | None]
+    resolution_note: Mapped[str | None]
+    last_error: Mapped[str | None]
+    idempotency_key: Mapped[str | None]
+    resolved_at: Mapped[datetime | None]
+    __table_args__ = (
+        UniqueConstraint("school_id", "idempotency_key"),
+        ForeignKeyConstraint(
+            ["school_id", "affected_lesson_id"],
+            ["scheduled_lessons.school_id", "scheduled_lessons.id"],
+            ondelete="CASCADE",
+        ),
+    )
+
+
+class ScheduleOptimizationProposal(Tenant, Base):
+    __tablename__ = "schedule_optimization_proposals"
+    target_date: Mapped[date] = col(Date)
+    horizon_end: Mapped[date] = col(Date)
+    status: Mapped[str] = col(default="DRAFT", server_default="DRAFT")
+    baseline_summary: Mapped[dict] = col(JSON, default=dict)
+    proposed_summary: Mapped[dict] = col(JSON, default=dict)
+    changes: Mapped[list] = col(JSON, default=list)
+    base_schedule_version: Mapped[int]
+    created_by_member_id: Mapped[UUID]
+    applied_by_member_id: Mapped[UUID | None]
+    applied_at: Mapped[datetime | None]
+    __table_args__ = (
+        member_fk("created_by_member_id"),
+        member_fk("applied_by_member_id"),
+    )
+
+
+class ScheduledReminder(Tenant, Base):
+    __tablename__ = "scheduled_reminders"
+    lesson_id: Mapped[UUID]
+    schedule_version: Mapped[int]
+    recipient_user_id: Mapped[UUID] = col(ForeignKey("users.id"))
+    remind_at: Mapped[datetime]
+    status: Mapped[str] = col(default="PENDING", server_default="PENDING")
+    sent_at: Mapped[datetime | None]
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["school_id", "lesson_id"],
+            ["scheduled_lessons.school_id", "scheduled_lessons.id"],
+            ondelete="CASCADE",
+        ),
     )

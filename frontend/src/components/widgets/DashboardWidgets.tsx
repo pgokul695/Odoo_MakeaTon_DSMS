@@ -904,6 +904,63 @@ function DocumentsOverviewWidget({ school }: { school: ActiveSchoolContext }) {
   );
 }
 
+function ScheduleOverviewWidget({ school }: { school: ActiveSchoolContext }) {
+  const [data, setData] = useState<{
+    confirmed_lessons: number;
+    completed_lessons: number;
+    disrupted_lessons: number;
+  } | null>(null);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let alive = true;
+    api<{
+      confirmed_lessons: number;
+      completed_lessons: number;
+      disrupted_lessons: number;
+    }>(`/schools/${school.id}/scheduling/analytics`)
+      .then((res) => {
+        if (!alive) return;
+        setData(res);
+      })
+      .catch((e) => alive && setError((e as Error).message));
+    return () => {
+      alive = false;
+    };
+  }, [school.id]);
+
+  return (
+    <section className="panel grid gap-3 content-start">
+      <SectionHeader
+        title="Lesson schedule"
+        action={
+          <Link href="/schedule" className="text-xs">
+            Open schedule
+          </Link>
+        }
+      />
+      {error && <p className="text-xs text-danger">{error}</p>}
+      {!error && !data && <p className="text-xs text-muted">Loading schedule…</p>}
+      {data && (
+        <div className="grid grid-cols-3 gap-3 text-sm">
+          <div>
+            <p className="text-muted text-xs">Confirmed</p>
+            <p className="text-xl font-semibold">{data.confirmed_lessons}</p>
+          </div>
+          <div>
+            <p className="text-muted text-xs">Completed</p>
+            <p className="text-xl font-semibold">{data.completed_lessons}</p>
+          </div>
+          <div>
+            <p className="text-muted text-xs">Disrupted</p>
+            <p className="text-xl font-semibold">{data.disrupted_lessons}</p>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
+
 function FleetOverviewWidget({ school }: { school: ActiveSchoolContext }) {
   const [data, setData] = useState<{
     total: number;
@@ -1098,6 +1155,9 @@ export function DashboardWidgetCard({
       )}
       {widgetId === "documents_overview" && (
         <DocumentsOverviewWidget school={school} />
+      )}
+      {widgetId === "schedule_overview" && (
+        <ScheduleOverviewWidget school={school} />
       )}
       {widgetId === "fleet_overview" && (
         <FleetOverviewWidget school={school} />

@@ -10,6 +10,7 @@ export type ActionIconId =
   | "courses"
   | "availability"
   | "fleet"
+  | "schedule"
   | "route_preview"
   | "garage"
   | "referrals"
@@ -127,6 +128,19 @@ export const ACTION_REGISTRY: RegistryEntry[] = [
     requiredPermissions: ["availability.read"],
     requiredCapabilities: ["core.availability"],
     contexts: ["sidebar", "quick_link", "command_palette"],
+  },
+  {
+    id: "schedule",
+    label: "Schedule",
+    description: "Lesson calendar, booking, execution, and operational recovery",
+    category: "Navigation",
+    icon: "schedule",
+    href: "/schedule",
+    keywords: ["calendar", "lessons", "booking", "dispatch", "reschedule", "recovery"],
+    requiredPermissions: ["scheduling.read"],
+    requiredCapabilities: ["core.scheduling"],
+    contexts: ["sidebar", "mobile_nav", "quick_link", "command_palette"],
+    mobilePrimary: true,
   },
   {
     id: "fleet",

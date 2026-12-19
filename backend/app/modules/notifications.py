@@ -20,6 +20,7 @@ from app.db.models import (
     LearnerDocument,
     Membership,
     Notification,
+    ScheduleRecoveryCase,
     TrialRequest,
     Vehicle,
     VehicleIncident,
@@ -472,6 +473,39 @@ def _fleet_availability_and_garage_action_items(
 
 
 register_action_provider(_fleet_availability_and_garage_action_items)
+
+
+def _scheduling_recovery_action_items(
+    db: Session, m: Membership
+) -> list[ActionItem]:
+    if not (roles(db, m) & {"owner", "admin", "office"}):
+        return []
+    rows = db.scalars(
+        select(ScheduleRecoveryCase)
+        .filter(
+            ScheduleRecoveryCase.school_id == m.school_id,
+            ScheduleRecoveryCase.status.in_(["PENDING", "PROPOSAL_READY", "ESCALATED"]),
+        )
+        .order_by(ScheduleRecoveryCase.created.desc())
+        .limit(10)
+    ).all()
+    return [
+        ActionItem(
+            id=f"recovery:{c.id}",
+            module="scheduling",
+            entity_type="schedule_recovery_cases",
+            entity_id=str(c.id),
+            priority="high" if c.status == "ESCALATED" else "medium",
+            status=c.status.lower(),
+            title=f"Schedule recovery ({c.trigger_type.replace('_', ' ')})",
+            description=c.resolution_note or "Affected lesson needs recovery action",
+            route="/schedule",
+        )
+        for c in rows
+    ]
+
+
+register_action_provider(_scheduling_recovery_action_items)
 
 
 @router.get("/action-items")

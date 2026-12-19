@@ -40,8 +40,10 @@ def connection():
     with engine.connect() as c, c.begin() as outer:
         assert c.scalar(text("select current_database()")) == target.database
         schema = "checks_" + uuid4().hex
+        c.execute(text("create schema if not exists ext"))
+        c.execute(text("create extension if not exists btree_gist schema ext"))
         c.execute(text(f"create schema {schema}"))
-        c.execute(text(f"set local search_path to {schema}"))
+        c.execute(text(f"set local search_path to {schema}, ext"))
         Base.metadata.create_all(c)
         with Session(c, join_transaction_mode="create_savepoint") as db:
             seed(db)

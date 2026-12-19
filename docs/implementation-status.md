@@ -2,7 +2,7 @@
 
 This document is the authoritative status record of what is actually implemented in the repository.
 
-## Fully Implemented (Phases 0, 1, 2, 3, 4, and 5)
+## Fully Implemented (Phases 0, 1, 2, 3, 4, 5, 5.1, and 6)
 
 - **Authentication & Security**: Argon2id password hashing, HTTP-only SameSite=Lax JWT session cookies, `session.version` revocation, Origin + `X-CSRF: 1` write protection, single-use advisory-locked tokens for email verification, invitations, and password reset (`backend/app/modules/auth.py`).
 - **Multi-Tenant School Membership & Relationships**: School-scoped memberships, role grants (`owner`, `admin`, `office`, `instructor`, `student`, `parent`, plus `mechanic` and `garage_manager` when the `garage` extension is enabled), full `/users` data table with multi-role filtering, sorting, grouping, bulk operations, and paged invitations (`backend/app/modules/schools.py`), extended learner and instructor profiles, explicit revocable guardian links, and append-only `audit_log`.
@@ -11,7 +11,7 @@ This document is the authoritative status record of what is actually implemented
 - **Instructor Qualifications, Shifts & Availability (`/availability`)**: Instructor qualifications, non-overlapping recurring weekly shifts, leave/absence reporting & staff approval, and resource availability restrictions (`backend/app/modules/availability.py`).
 - **Fleet Management (`/fleet`)**: School vehicles (manual entry and synthetic VAHAN import), custodianship assignments, compliance monitoring, inspections (serious defects restrict vehicles), breakdown reporting with automatic responsibility fallback, maintenance records, integer-paise fuel/vehicle expenses, and traffic challan reconciliation (`backend/app/modules/fleet.py`).
 - **Optional Garage Extension (`/garage`)**: Capability-gated `garage` extension (`status="available"`), `WorkOrder` lifecycle separating repair completion from post-repair safety inspection/release, `InventoryPart` & atomic `InventoryMovement` tracking, and `409` guard preventing disabling while active work orders exist (`backend/app/modules/garage.py`).
-- **Scheduling Preparation Contracts**: `ResourceDomainEvent` outbox and `GET /schools/{school_id}/scheduling/resources` normalized availability & compatibility API (`backend/app/modules/scheduling_prep.py`).
+- **Scheduling, Concurrency, Entitlements & Dynamic Recovery (`/schedule`)**: Conflict-free booking with PostgreSQL `btree_gist` exclusion constraints on half-open `[start_at, end_at)` intervals, deterministic locking, travel-feasibility checks, student/parent self-service & staff dispatch, group theory sessions, trial lesson scheduling, configurable late-cancellation entitlement penalties, atomic rescheduling, instructor execution (`start`/`complete`/`no-show`/`delay`), automatic breakdown & absence recovery, rolling-horizon optimization proposals with stale-version checks, and native worker (`backend/app/worker.py`) for recovery & 24h reminders (`backend/app/modules/scheduling.py`, `backend/app/modules/recovery.py`).
 - **Fleet Route Optimization Foundation (`/route-preview`)**: Geographic location coordinates on schools/vehicles/instructors/learners, OSRM Table/Route provider + deterministic geographic-circuity fallback (`is_approximate=True`), PostgreSQL `travel_matrix_cache`, OR-Tools GLS + Greedy Insertion + Naive Baseline solvers, hard-constraint validator, deterministic benchmarking, and non-blocking candidate preview API (`backend/app/integrations/routing.py`, `backend/app/optimization/`, `backend/app/modules/routing.py`).
 - **Document Processing & Human Review**: Poppler `pdftotext` + optional PyMuPDF embedded PDF text extraction, local `OcrProvider` fallback (`tesseract` CLI when installed), deterministic field extraction (`rc`, `driving_licence`, `learner_licence`, `insurance`, `puc`, `echallan`), processing job tracking, and side-by-side human review UI (`/documents`) with provenance (`backend/app/integrations/doc_processor.py`).
 - **Government Transport Integration Layer (Mock MoRTH)**: Unified synthetic `services/mock-morth/` FastAPI service (VAHAN, SARATHI, eChallan, dev-only simulation controls), normalized `TransportProvider` (`MockTransportProvider`) in `backend/app/integrations/morth.py`, idempotent `TransportRecord` reconciliation (`backend/app/modules/transport.py`), and `/transport` staging UI with official portal handoff links.
@@ -19,7 +19,6 @@ This document is the authoritative status record of what is actually implemented
 
 ## Planned (Not Yet Implemented)
 
-- Scheduling & Emergency Rescheduling (Phase 6)
 - Finance & Razorpay Integration (Phase 7)
 - Learning & Licence Lifecycle (Phase 8)
 - Remaining Optional Business Extensions (`simulator`, `referrals_advanced`, `multi_branch`, `accounting_advanced`, `payroll`, `pickup_routing`, `analytics_advanced`, `whatsapp`) — registered as `planned` and cannot be enabled.

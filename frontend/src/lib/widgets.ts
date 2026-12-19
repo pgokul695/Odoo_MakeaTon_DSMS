@@ -77,6 +77,15 @@ export const WIDGET_REGISTRY: WidgetDefinition[] = [
     optional: true,
   },
   {
+    id: "schedule_overview",
+    title: "Lesson schedule",
+    description: "Confirmed, completed, and disrupted lessons with recovery status.",
+    defaultSize: "compact",
+    requiredPermissions: ["scheduling.read"],
+    requiredCapabilities: ["core.scheduling"],
+    optional: true,
+  },
+  {
     id: "fleet_overview",
     title: "Fleet & compliance",
     description: "Operational vehicles, restrictions, and expiring documents.",
@@ -164,6 +173,7 @@ export function getDefaultWidgetOrder(
     preset = [
       "quick_links",
       "action_centre",
+      "schedule_overview",
       "fleet_overview",
       "garage_overview",
       "availability_overview",
@@ -177,6 +187,7 @@ export function getDefaultWidgetOrder(
     preset = [
       "quick_links",
       "action_centre",
+      "schedule_overview",
       "fleet_overview",
       "availability_overview",
       "crm_overview",
@@ -195,6 +206,7 @@ export function getDefaultWidgetOrder(
   } else if (roles.has("instructor")) {
     preset = [
       "quick_links",
+      "schedule_overview",
       "availability_overview",
       "fleet_overview",
       "linked_learners",
@@ -205,6 +217,7 @@ export function getDefaultWidgetOrder(
   } else if (roles.has("parent") || roles.has("student")) {
     preset = [
       "quick_links",
+      "schedule_overview",
       "enrollment_overview",
       "linked_learners",
       "action_centre",

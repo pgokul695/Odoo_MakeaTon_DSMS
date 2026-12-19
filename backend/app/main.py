@@ -21,8 +21,10 @@ from app.modules import (
     fleet,
     garage,
     notifications,
+    recovery,
     referrals,
     routing,
+    scheduling,
     scheduling_prep,
     schools,
     search,
@@ -48,6 +50,8 @@ for router in [
     fleet.router,
     garage.router,
     routing.router,
+    scheduling.router,
+    recovery.router,
     scheduling_prep.router,
 ]:
     app.include_router(router, prefix="/api/v1")

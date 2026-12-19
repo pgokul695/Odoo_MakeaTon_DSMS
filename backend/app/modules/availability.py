@@ -354,6 +354,17 @@ def review_exception(
                 payload={"exception_id": str(ex.id)},
             )
         )
+        from app.modules.recovery import enqueue_recovery_for_resource
+
+        enqueue_recovery_for_resource(
+            db,
+            m.school_id,
+            "instructor_absence",
+            "instructor",
+            ex.instructor_id,
+            ex.start_at,
+            ex.end_at,
+        )
     inst = _get_instructor(db, m.school_id, ex.instructor_id)
     audit(
         db,

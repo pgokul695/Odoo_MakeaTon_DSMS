@@ -871,6 +871,11 @@ def record_inspection(
             v.id,
             {"status": v.operational_status, "inspection_id": str(insp.id)},
         )
+        from app.modules.recovery import enqueue_recovery_for_resource
+
+        enqueue_recovery_for_resource(
+            db, m.school_id, "inspection_failed", "vehicle", v.id
+        )
 
     audit(
         db,
@@ -922,6 +927,11 @@ def report_vehicle_incident(
                 reason=data.description.strip(),
                 created_by_member_id=m.id,
             )
+        )
+        from app.modules.recovery import enqueue_recovery_for_resource
+
+        enqueue_recovery_for_resource(
+            db, m.school_id, "vehicle_breakdown", "vehicle", v.id
         )
 
     _emit_event(

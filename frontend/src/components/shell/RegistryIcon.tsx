@@ -3,6 +3,7 @@ import {
   Blocks,
   BookOpen,
   Briefcase,
+  CalendarCheck,
   CalendarClock,
   CarFront,
   ClipboardCheck,
@@ -46,6 +47,8 @@ export function RegistryIcon({
       return <BookOpen size={size} aria-hidden />;
     case "availability":
       return <CalendarClock size={size} aria-hidden />;
+    case "schedule":
+      return <CalendarCheck size={size} aria-hidden />;
     case "fleet":
       return <CarFront size={size} aria-hidden />;
     case "route_preview":
