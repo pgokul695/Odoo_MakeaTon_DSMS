@@ -191,6 +191,8 @@ export async function api<T = unknown>(
         "/enrollments",
         "/courses",
         "/referrals",
+        "/documents",
+        "/transport",
         "/notifications",
         "/settings",
         "/settings/extensions",

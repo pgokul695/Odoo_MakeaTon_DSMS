@@ -28,6 +28,8 @@ VALID_ACTION_IDS = frozenset(
         "enrollments",
         "courses",
         "referrals",
+        "documents",
+        "transport",
         "notifications",
         "settings.workspace",
         "settings.extensions",
@@ -49,6 +51,7 @@ VALID_WIDGET_IDS = frozenset(
         "crm_overview",
         "enrollment_overview",
         "referral_overview",
+        "documents_overview",
     }
 )
 
@@ -62,6 +65,8 @@ VALID_DESTINATIONS = frozenset(
         "/enrollments",
         "/courses",
         "/referrals",
+        "/documents",
+        "/transport",
         "/notifications",
         "/settings",
         "/settings/extensions",

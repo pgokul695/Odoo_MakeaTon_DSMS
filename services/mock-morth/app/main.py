@@ -1,29 +1,24 @@
-from pathlib import Path
-import json
-from fastapi import FastAPI, HTTPException
-from pydantic_settings import BaseSettings
+from fastapi import FastAPI
 
-
-class Settings(BaseSettings):
-    app_name: str = "Mock MoRTH"
-
+from app.config import settings
+from app.modules import echallan, sarathi, simulation, vahan
 
 app = FastAPI(
-    title=Settings(_env_file=".env").app_name,
-    description="Synthetic demonstration only. Unofficial contract.",
+    title=settings.app_name,
+    description=(
+        "Unified synthetic MoRTH demonstration service (VAHAN, SARATHI, eChallan). "
+        "Unofficial local simulation contract only; does not connect to live government APIs."
+    ),
 )
-vehicles = json.loads(
-    (Path(__file__).resolve().parents[1] / "fixtures/vehicles.json").read_text()
-)
+
+# Unified versioned routes
+for router in (vahan.router, sarathi.router, echallan.router, simulation.router):
+    app.include_router(router, prefix="/api/v1")
+
+# Backwards-compatible Phase 0 probe route
+app.include_router(vahan.router)
 
 
 @app.get("/health")
 def health():
     return {"status": "ok"}
-
-
-@app.get("/vahan/vehicles/{registration_number}")
-def lookup(registration_number: str):
-    if registration_number not in vehicles:
-        raise HTTPException(404, "Fixture unavailable")
-    return vehicles[registration_number]

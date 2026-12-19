@@ -4,6 +4,7 @@ import {
   BookOpen,
   Briefcase,
   ClipboardCheck,
+  FileSearch,
   GraduationCap,
   LayoutDashboard,
   MessageSquarePlus,
@@ -11,6 +12,7 @@ import {
   Search,
   Settings,
   Share2,
+  ShieldCheck,
   SunMoon,
   Users,
 } from "lucide-react";
@@ -40,6 +42,10 @@ export function RegistryIcon({
       return <BookOpen size={size} aria-hidden />;
     case "referrals":
       return <Share2 size={size} aria-hidden />;
+    case "documents":
+      return <FileSearch size={size} aria-hidden />;
+    case "transport":
+      return <ShieldCheck size={size} aria-hidden />;
     case "notifications":
       return <Bell size={size} aria-hidden />;
     case "settings":

@@ -68,6 +68,15 @@ export const WIDGET_REGISTRY: WidgetDefinition[] = [
     optional: true,
   },
   {
+    id: "documents_overview",
+    title: "Document review queue",
+    description: "Documents awaiting human review or extraction retry.",
+    defaultSize: "compact",
+    requiredPermissions: ["documents.review"],
+    requiredCapabilities: ["core.documents"],
+    optional: true,
+  },
+  {
     id: "user_management_summary",
     title: "School directory",
     description: "Live member and open invitation counts.",
@@ -130,6 +139,7 @@ export function getDefaultWidgetOrder(
       "action_centre",
       "crm_overview",
       "enrollment_overview",
+      "documents_overview",
       "referral_overview",
       "notifications_summary",
     ];
@@ -139,6 +149,7 @@ export function getDefaultWidgetOrder(
       "action_centre",
       "crm_overview",
       "enrollment_overview",
+      "documents_overview",
       "notifications_summary",
     ];
   } else if (roles.has("instructor")) {

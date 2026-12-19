@@ -44,3 +44,11 @@ Revision `abf459a91c48` extends `instructors`, `learners`, and `guardian_links` 
 - `follow_ups` & `trial_requests`
 - `enrollments`, `enrollment_status_history`, & `enrollment_agreements` (unique `(school_id, enquiry_id)` to prevent duplicate enquiry conversion)
 - `learner_documents` & `document_reviews` (private `storage_key`, review provenance)
+
+## Phase 4
+
+Revision `635c5953b52e` adds:
+- `document_processing_jobs` (unique `(school_id, document_id)` preventing duplicate concurrent jobs)
+- `document_extractions` (raw extracted text, `source_type`, `document_type`, `extracted_fields` JSON with per-field approval state)
+- `transport_records` (unique `(school_id, record_type, external_key)`, `source_type`, `synthetic` flag, `normalized_data`, `response_hash`, `review_status`)
+- `transport_sync_events` (idempotent sync outcome history with `changed_fields` and `previous_snapshot`)

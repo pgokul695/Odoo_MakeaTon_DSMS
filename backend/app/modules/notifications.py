@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from app.core.permissions import Actor, membership, roles
 from app.core.security import now, require
 from app.db.models import (
+    DocumentProcessingJob,
     Enquiry,
     Enrollment,
     FollowUp,
@@ -260,7 +261,35 @@ def _crm_and_enrollment_action_items(
                     status="pending_review",
                     title=f"Document review pending: {doc.category.replace('_', ' ')}",
                     description=doc.original_filename,
-                    route=f"/learners?selected={doc.learner_id}",
+                    route="/documents",
+                )
+            )
+
+        failed_jobs = db.execute(
+            select(DocumentProcessingJob, LearnerDocument)
+            .join(
+                LearnerDocument,
+                (LearnerDocument.school_id == DocumentProcessingJob.school_id)
+                & (LearnerDocument.id == DocumentProcessingJob.document_id),
+            )
+            .filter(
+                DocumentProcessingJob.school_id == m.school_id,
+                DocumentProcessingJob.status == "FAILED",
+            )
+            .limit(5)
+        ).all()
+        for job, doc in failed_jobs:
+            items.append(
+                ActionItem(
+                    id=f"docjob:{job.id}",
+                    module="documents",
+                    entity_type="document_processing_jobs",
+                    entity_id=str(job.id),
+                    priority="medium",
+                    status="failed",
+                    title=f"Extraction failed: {doc.original_filename}",
+                    description=job.error_message or "Manual review required",
+                    route="/documents",
                 )
             )
     elif "student" in r:

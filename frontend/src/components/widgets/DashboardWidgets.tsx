@@ -829,6 +829,81 @@ function ReferralOverviewWidget({ school }: { school: ActiveSchoolContext }) {
   );
 }
 
+function DocumentsOverviewWidget({ school }: { school: ActiveSchoolContext }) {
+  const [counts, setCounts] = useState<{
+    pending: number;
+    failed: number;
+    total: number;
+  } | null>(null);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let alive = true;
+    api<{
+      items: Array<{ review_status: string; job_status: string | null }>;
+    }>(`/schools/${school.id}/documents/queue`)
+      .then((res) => {
+        if (!alive) return;
+        setCounts({
+          pending: res.items.filter((i) => i.review_status === "PENDING")
+            .length,
+          failed: res.items.filter((i) => i.job_status === "FAILED").length,
+          total: res.items.length,
+        });
+      })
+      .catch((e) => alive && setError((e as Error).message));
+    return () => {
+      alive = false;
+    };
+  }, [school.id]);
+
+  return (
+    <section>
+      <SectionHeader
+        title="Document review"
+        action={
+          <Link href="/documents" className="text-xs">
+            Open queue
+          </Link>
+        }
+      />
+      {error ? (
+        <p role="alert">{error}</p>
+      ) : !counts ? (
+        <p className="text-sm text-muted">Loading document queue…</p>
+      ) : (
+        <div className="grid grid-cols-2 gap-3">
+          <Link
+            href="/documents"
+            className="glow-hover rounded-2xl border border-border bg-[var(--card)] p-4 no-underline text-foreground"
+          >
+            <div className="font-heading text-2xl font-bold">
+              {counts.pending}
+            </div>
+            <div className="text-xs text-muted mt-0.5">
+              Pending review ({counts.total} total)
+            </div>
+          </Link>
+          <Link
+            href="/documents"
+            className="glow-hover rounded-2xl border border-border bg-[var(--card)] p-4 no-underline text-foreground"
+          >
+            <div
+              className={
+                "font-heading text-2xl font-bold " +
+                (counts.failed > 0 ? "text-[var(--warning)]" : "")
+              }
+            >
+              {counts.failed}
+            </div>
+            <div className="text-xs text-muted mt-0.5">Failed extractions</div>
+          </Link>
+        </div>
+      )}
+    </section>
+  );
+}
+
 export function DashboardWidgetCard({
   widgetId,
   title,
@@ -845,6 +920,9 @@ export function DashboardWidgetCard({
       {widgetId === "crm_overview" && <CrmOverviewWidget school={school} />}
       {widgetId === "enrollment_overview" && (
         <EnrollmentOverviewWidget school={school} />
+      )}
+      {widgetId === "documents_overview" && (
+        <DocumentsOverviewWidget school={school} />
       )}
       {widgetId === "referral_overview" && (
         <ReferralOverviewWidget school={school} />

@@ -49,6 +49,7 @@ export default function DashboardPage() {
     "action_centre",
     "crm_overview",
     "enrollment_overview",
+    "documents_overview",
     "user_management_summary",
     "linked_learners",
   ]);

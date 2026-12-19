@@ -1,0 +1,46 @@
+{
+  "ZZ00XX0001": [],
+  "ZZ00XX0002": [
+    {
+      "challan_number": "SYN-CH-2026-1001",
+      "registration_number": "ZZ00XX0002",
+      "violation_timestamp": "2026-11-12T10:15:00Z",
+      "violation_location": "Edappally Junction (Synthetic)",
+      "offence_code": "MVA-177",
+      "offence_description": "Signal violation (synthetic fixture)",
+      "issuing_authority": "Kochi Traffic Police (Synthetic)",
+      "amount_paise": 50000,
+      "status": "PENDING",
+      "payment_reference": null,
+      "court_status": null
+    },
+    {
+      "challan_number": "SYN-CH-2026-1002",
+      "registration_number": "ZZ00XX0002",
+      "violation_timestamp": "2026-09-04T15:40:00Z",
+      "violation_location": "MG Road (Synthetic)",
+      "offence_code": "MVA-194D",
+      "offence_description": "Helmet non-compliance (synthetic fixture)",
+      "issuing_authority": "Kochi Traffic Police (Synthetic)",
+      "amount_paise": 100000,
+      "status": "PAID",
+      "payment_reference": "SYN-PAY-9981",
+      "court_status": "DISPOSED"
+    }
+  ],
+  "ZZ00XX0003": [
+    {
+      "challan_number": "SYN-CH-2026-1003",
+      "registration_number": "ZZ00XX0003",
+      "violation_timestamp": "2026-10-01T08:00:00Z",
+      "violation_location": null,
+      "offence_code": "MVA-196",
+      "offence_description": "Uninsured vehicle (synthetic fixture)",
+      "issuing_authority": "RTO Enforcement (Synthetic)",
+      "amount_paise": 200000,
+      "status": "COURT_PENDING",
+      "payment_reference": null,
+      "court_status": "SUMMONS_ISSUED"
+    }
+  ]
+}

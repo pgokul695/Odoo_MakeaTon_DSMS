@@ -1,0 +1,71 @@
+{
+  "driving_licences": {
+    "SYN-DL-2022-0001": {
+      "licence_number": "SYN-DL-2022-0001",
+      "dob": "1998-05-14",
+      "holder_name": "Arya Synthetic",
+      "issue_date": "2022-06-01",
+      "valid_upto": "2042-05-31",
+      "vehicle_categories": ["MCWG", "LMV"],
+      "licensing_authority": "KL-07 Ernakulam (Synthetic)",
+      "status": "ACTIVE",
+      "restrictions": []
+    },
+    "SYN-DL-2015-0002": {
+      "licence_number": "SYN-DL-2015-0002",
+      "dob": "1985-11-02",
+      "holder_name": "Rahul Synthetic",
+      "issue_date": "2015-03-10",
+      "valid_upto": "2024-03-09",
+      "vehicle_categories": ["MCWOG"],
+      "licensing_authority": "KL-07 Ernakulam (Synthetic)",
+      "status": "EXPIRED",
+      "restrictions": ["NON_TRANSPORT_ONLY"]
+    },
+    "SYN-DL-2024-0003": {
+      "licence_number": "SYN-DL-2024-0003",
+      "dob": "2001-01-20",
+      "holder_name": "Dev Synthetic",
+      "issue_date": "2024-02-01",
+      "valid_upto": null,
+      "vehicle_categories": ["LMV"],
+      "licensing_authority": null,
+      "status": "ACTIVE",
+      "restrictions": []
+    }
+  },
+  "learner_licences": {
+    "SYN-LL-2026-0001": {
+      "learner_licence_number": "SYN-LL-2026-0001",
+      "dob": "2004-09-12",
+      "holder_name": "Kabir Synthetic",
+      "issue_date": "2026-10-01",
+      "expiry_date": "2027-03-31",
+      "vehicle_categories": ["LMV"],
+      "licensing_authority": "KL-07 Ernakulam (Synthetic)",
+      "status": "ACTIVE"
+    }
+  },
+  "applications": {
+    "SYN-APP-2026-001": {
+      "application_id": "SYN-APP-2026-001",
+      "applicant_name": "Kabir Synthetic",
+      "application_type": "NEW_DL",
+      "vehicle_category": "LMV",
+      "status": "TEST_SCHEDULED",
+      "test_result": "PENDING",
+      "appointment_id": "SYN-APT-2026-001"
+    }
+  },
+  "appointments": {
+    "SYN-APT-2026-001": {
+      "appointment_id": "SYN-APT-2026-001",
+      "application_id": "SYN-APP-2026-001",
+      "appointment_date": "2027-01-10",
+      "slot": "10:00-11:00",
+      "location": "Kakkanad Driving Test Track (Synthetic)",
+      "test_type": "LMV_PRACTICAL",
+      "status": "CONFIRMED"
+    }
+  }
+}

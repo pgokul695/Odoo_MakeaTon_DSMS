@@ -1,1 +1,62 @@
-{"ZZ00XX0001":{"registration_number":"ZZ00XX0001","vehicle_class":"Motor Car","synthetic":true}}
+{
+  "ZZ00XX0001": {
+    "registration_number": "ZZ00XX0001",
+    "registration_date": "2023-04-12",
+    "registering_authority": "KL-07 Ernakulam RTO (Synthetic)",
+    "vehicle_class": "LMV",
+    "manufacturer": "Synthetic Motors",
+    "model": "Trainer Hatch 1.2",
+    "fuel_type": "PETROL",
+    "vehicle_status": "ACTIVE",
+    "registration_valid_upto": "2038-04-11",
+    "insurance_valid_upto": "2027-06-30",
+    "puc_valid_upto": "2027-03-15",
+    "fitness_valid_upto": "2028-04-11",
+    "blacklisted": false
+  },
+  "ZZ00XX0002": {
+    "registration_number": "ZZ00XX0002",
+    "registration_date": "2021-08-20",
+    "registering_authority": "KL-07 Ernakulam RTO (Synthetic)",
+    "vehicle_class": "MCWG",
+    "manufacturer": "Synthetic Scooters",
+    "model": "City 125",
+    "fuel_type": "PETROL",
+    "vehicle_status": "ACTIVE",
+    "registration_valid_upto": "2036-08-19",
+    "insurance_valid_upto": "2026-12-28",
+    "puc_valid_upto": "2026-10-01",
+    "fitness_valid_upto": null,
+    "blacklisted": false
+  },
+  "ZZ00XX0003": {
+    "registration_number": "ZZ00XX0003",
+    "registration_date": "2019-02-10",
+    "registering_authority": "KL-01 Thiruvananthapuram RTO (Synthetic)",
+    "vehicle_class": "LMV",
+    "manufacturer": "Synthetic Motors",
+    "model": "Sedan S",
+    "fuel_type": "DIESEL",
+    "vehicle_status": "BLACKLISTED",
+    "registration_valid_upto": "2034-02-09",
+    "insurance_valid_upto": "2025-05-01",
+    "puc_valid_upto": "2025-02-01",
+    "fitness_valid_upto": null,
+    "blacklisted": true
+  },
+  "ZZ00XX0004": {
+    "registration_number": "ZZ00XX0004",
+    "registration_date": "2024-01-15",
+    "registering_authority": null,
+    "vehicle_class": "LMV",
+    "manufacturer": "Synthetic EV",
+    "model": null,
+    "fuel_type": "ELECTRIC",
+    "vehicle_status": "ACTIVE",
+    "registration_valid_upto": "2039-01-14",
+    "insurance_valid_upto": null,
+    "puc_valid_upto": null,
+    "fitness_valid_upto": null,
+    "blacklisted": false
+  }
+}

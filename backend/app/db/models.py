@@ -489,3 +489,86 @@ class DocumentReview(Tenant, Base):
         ),
         member_fk("reviewer_member_id"),
     )
+
+
+class DocumentProcessingJob(Tenant, Base):
+    __tablename__ = "document_processing_jobs"
+    document_id: Mapped[UUID]
+    status: Mapped[str] = col(default="PENDING", server_default="PENDING")
+    engine: Mapped[str | None]
+    attempts: Mapped[int] = col(default=0, server_default="0")
+    error_message: Mapped[str | None]
+    started_at: Mapped[datetime | None]
+    completed_at: Mapped[datetime | None]
+    updated: Mapped[datetime] = col(server_default=func.now(), onupdate=func.now())
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["school_id", "document_id"],
+            ["learner_documents.school_id", "learner_documents.id"],
+        ),
+        UniqueConstraint("school_id", "document_id"),
+    )
+
+
+class DocumentExtraction(Tenant, Base):
+    __tablename__ = "document_extractions"
+    document_id: Mapped[UUID]
+    job_id: Mapped[UUID] = col(ForeignKey("document_processing_jobs.id"))
+    document_type: Mapped[str] = col(default="unknown", server_default="unknown")
+    source_type: Mapped[str]
+    raw_text: Mapped[str | None]
+    page_count: Mapped[int] = col(default=1, server_default="1")
+    extraction_metadata: Mapped[dict] = col(JSON, default=dict)
+    extracted_fields: Mapped[list] = col(JSON, default=list)
+    review_status: Mapped[str] = col(
+        default="PENDING_REVIEW", server_default="PENDING_REVIEW"
+    )
+    reviewed_by_member_id: Mapped[UUID | None]
+    reviewed_at: Mapped[datetime | None]
+    __table_args__ = (
+        UniqueConstraint("school_id", "id"),
+        ForeignKeyConstraint(
+            ["school_id", "document_id"],
+            ["learner_documents.school_id", "learner_documents.id"],
+        ),
+        member_fk("reviewed_by_member_id"),
+    )
+
+
+class TransportRecord(Tenant, Base):
+    __tablename__ = "transport_records"
+    record_type: Mapped[str]
+    external_key: Mapped[str]
+    learner_id: Mapped[UUID | None]
+    source_type: Mapped[str]
+    source_provider: Mapped[str]
+    synthetic: Mapped[bool] = col(default=True, server_default="true")
+    normalized_data: Mapped[dict] = col(JSON, default=dict)
+    response_hash: Mapped[str]
+    last_synced_at: Mapped[datetime] = col(server_default=func.now())
+    review_status: Mapped[str] = col(
+        default="PENDING_REVIEW", server_default="PENDING_REVIEW"
+    )
+    reviewed_by_member_id: Mapped[UUID | None]
+    reviewed_at: Mapped[datetime | None]
+    updated: Mapped[datetime] = col(server_default=func.now(), onupdate=func.now())
+    __table_args__ = (
+        UniqueConstraint("school_id", "record_type", "external_key"),
+        ForeignKeyConstraint(
+            ["school_id", "learner_id"],
+            ["learners.school_id", "learners.member_id"],
+        ),
+        member_fk("reviewed_by_member_id"),
+    )
+
+
+class TransportSyncEvent(Tenant, Base):
+    __tablename__ = "transport_sync_events"
+    transport_record_id: Mapped[UUID] = col(ForeignKey("transport_records.id"))
+    actor_member_id: Mapped[UUID | None]
+    source_type: Mapped[str]
+    outcome: Mapped[str]
+    changed_fields: Mapped[list] = col(JSON, default=list)
+    previous_snapshot: Mapped[dict | None] = col(JSON, default=None)
+    error_message: Mapped[str | None]
+    __table_args__ = (member_fk("actor_member_id"),)

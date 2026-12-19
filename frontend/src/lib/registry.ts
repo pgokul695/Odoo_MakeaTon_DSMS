@@ -9,6 +9,8 @@ export type ActionIconId =
   | "enrollments"
   | "courses"
   | "referrals"
+  | "documents"
+  | "transport"
   | "notifications"
   | "settings"
   | "extensions"
@@ -120,6 +122,30 @@ export const ACTION_REGISTRY: RegistryEntry[] = [
     keywords: ["links", "codes", "attribution", "conversion"],
     requiredPermissions: ["referrals.read"],
     requiredCapabilities: ["core.referrals"],
+    contexts: ["sidebar", "quick_link", "command_palette"],
+  },
+  {
+    id: "documents",
+    label: "Document review",
+    description: "OCR extraction, field verification, and document queue",
+    category: "Navigation",
+    icon: "documents",
+    href: "/documents",
+    keywords: ["ocr", "pdf", "extraction", "review", "rc", "licence", "insurance"],
+    requiredPermissions: ["documents.review"],
+    requiredCapabilities: ["core.documents"],
+    contexts: ["sidebar", "quick_link", "command_palette"],
+  },
+  {
+    id: "transport",
+    label: "Transport & MoRTH",
+    description: "Synthetic VAHAN, SARATHI, and eChallan lookups",
+    category: "Administration",
+    icon: "transport",
+    href: "/transport",
+    keywords: ["vahan", "sarathi", "echallan", "morth", "parivahan", "licence"],
+    requiredPermissions: ["transport.read"],
+    requiredCapabilities: ["core.transport"],
     contexts: ["sidebar", "quick_link", "command_palette"],
   },
   {

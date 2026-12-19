@@ -21,6 +21,7 @@ from app.modules import (
     referrals,
     schools,
     search,
+    transport,
     workspace,
 )
 
@@ -37,6 +38,7 @@ for router in [
     courses.router,
     enrollments.router,
     documents.router,
+    transport.router,
 ]:
     app.include_router(router, prefix="/api/v1")
 

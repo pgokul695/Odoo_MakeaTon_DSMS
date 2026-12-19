@@ -17,6 +17,7 @@ from app.db.models import (
     Membership,
     ReferralCode,
     School,
+    TransportRecord,
     User,
 )
 from app.db.session import DB
@@ -338,6 +339,34 @@ def _search_referrals(
     ]
 
 
+def _search_transport_records(
+    db: Session, m: Membership, actor: User, q: str, limit: int
+) -> list[SearchResultItem]:
+    if not (roles(db, m) & {"owner", "admin", "office"}):
+        return []
+    pattern = f"%{q}%"
+    rows = db.scalars(
+        select(TransportRecord)
+        .filter(
+            TransportRecord.school_id == m.school_id,
+            TransportRecord.external_key.ilike(pattern),
+        )
+        .order_by(TransportRecord.last_synced_at.desc())
+        .limit(limit)
+    ).all()
+    return [
+        SearchResultItem(
+            entity_type="transport",
+            entity_id=str(r.id),
+            title=f"{r.external_key} ({r.record_type.replace('_', ' ')})",
+            subtitle=f"{'Synthetic · ' if r.synthetic else ''}{r.review_status}",
+            route="/transport",
+            metadata={"record_type": r.record_type, "synthetic": r.synthetic},
+        )
+        for r in rows
+    ]
+
+
 for _builtin in (
     _search_learners,
     _search_enquiries,
@@ -346,6 +375,7 @@ for _builtin in (
     _search_instructors,
     _search_courses,
     _search_referrals,
+    _search_transport_records,
     _search_schools,
 ):
     register_search_provider(_builtin)
