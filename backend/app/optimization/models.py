@@ -24,6 +24,13 @@ class TrainingRequestInput:
     locked_vehicle_id: str | None = None
     locked_instructor_id: str | None = None
     locked_start_min: int | None = None
+    created_at_epoch: float = 0.0
+    waiting_minutes: int = 0
+    prior_unfulfilled_attempts: int = 0
+    prior_school_disruptions: int = 0
+    original_vehicle_id: str | None = None
+    original_instructor_id: str | None = None
+    original_start_min: int | None = None
 
     @property
     def effective_dropoff_lat(self) -> float:
@@ -57,11 +64,12 @@ class FleetResourceInput:
     start_label: str | None = None
     operational_ok: bool = True
     turnaround_buffer_min: int = 5
+    existing_assigned_minutes: int = 0
 
 
 @dataclass(frozen=True)
 class SolverConfig:
-    solver_name: str = "ortools_gls"  # ortools_gls | greedy | naive
+    solver_name: str = "hybrid"  # hybrid | ortools_gls | greedy | naive
     time_limit_ms: int = 1500
     weight_unserved: int = 1_000_000
     weight_disruption: int = 500_000
@@ -90,6 +98,7 @@ class CandidateStop:
     dropoff_lon: float
     dropoff_estimated: bool
     locked: bool = False
+    explanation: str | None = None
 
 
 @dataclass(frozen=True)
@@ -139,5 +148,6 @@ class OptimizationResult:
     matrix_ms: float
     is_approximate: bool
     provider_name: str
+    validation_ms: float = 0.0
     is_candidate_only: bool = True
     metadata: dict = field(default_factory=dict)

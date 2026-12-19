@@ -138,6 +138,8 @@ def validate_solution(
             if req.locked:
                 if req.locked_vehicle_id and req.locked_vehicle_id != res.vehicle_id:
                     violations.append(f"Locked vehicle changed for {req.request_id}")
+                if req.locked_instructor_id and req.locked_instructor_id != res.instructor_id:
+                    violations.append(f"Locked instructor changed for {req.request_id}")
                 if req.locked_start_min is not None and req.locked_start_min != stop.start_min:
                     violations.append(f"Locked start time changed for {req.request_id}")
 

@@ -167,6 +167,22 @@ def _build_route_for_sequence(
         idle_min = max(0, start_min - arrival_min)
         end_min = start_min + req.duration_minutes
 
+        reasons: list[str] = []
+        if req.locked:
+            reasons.append("Locked booking preserved")
+        elif req.preferred_instructor_id and req.preferred_instructor_id == res.instructor_id:
+            reasons.append("Assigned to the learner's preferred instructor")
+        elif req.familiar_vehicle_id and req.familiar_vehicle_id == res.vehicle_id:
+            reasons.append("Assigned to the learner's familiar vehicle")
+        elif req.instructor_preference in ("prefer_woman", "woman_only") and instructor_matches_preference(
+            res.instructor_gender, req.instructor_preference
+        ):
+            reasons.append("Matched learner instructor preference")
+        elif req.prior_school_disruptions > 0 or req.prior_unfulfilled_attempts > 0 or req.waiting_minutes > 0:
+            reasons.append("Prioritized due to waiting time or prior disruption")
+        else:
+            reasons.append("Assigned to reduce empty travel and balance workload")
+
         stops.append(
             CandidateStop(
                 request_id=req.request_id,
@@ -185,6 +201,7 @@ def _build_route_for_sequence(
                 dropoff_lon=req.effective_dropoff_lon,
                 dropoff_estimated=req.dropoff_estimated,
                 locked=req.locked,
+                explanation="; ".join(reasons),
             )
         )
         total_dh_m += dh_m
@@ -208,6 +225,35 @@ def _build_route_for_sequence(
     )
 
 
+def _unserved_priority_bonus(req: TrainingRequestInput) -> int:
+    return min(
+        100_000,
+        max(0, req.priority - 1) * 5_000
+        + req.prior_school_disruptions * 4_000
+        + req.prior_unfulfilled_attempts * 2_000
+        + min(req.waiting_minutes, 1440) * 10,
+    )
+
+
+def _fair_request_sort_key(r: TrainingRequestInput) -> tuple:
+    return (
+        not r.locked,
+        -r.priority,
+        -r.prior_school_disruptions,
+        -r.prior_unfulfilled_attempts,
+        -r.waiting_minutes,
+        r.created_at_epoch,
+        r.latest_start_min - r.earliest_start_min,
+        r.earliest_start_min,
+        r.request_id,
+    )
+
+
+def _resource_utilization(res: FleetResourceInput, added_training_min: int) -> float:
+    shift_min = max(1, sum(max(0, s1 - s0) for s0, s1 in res.shift_intervals))
+    return (res.existing_assigned_minutes + added_training_min) / shift_min
+
+
 def _compute_objective(
     requests: list[TrainingRequestInput],
     resources: list[FleetResourceInput],
@@ -221,9 +267,13 @@ def _compute_objective(
     dh_min = sum(math.ceil(rt.total_deadhead_s / 60.0) for rt in routes)
     idle_min = sum(rt.total_idle_min for rt in routes)
     pref_viol = 0
+    disruption_cost = 0
+    served_ids: set[str] = set()
+
     for rt in routes:
         res = res_map[rt.vehicle_id]
         for st in rt.stops:
+            served_ids.add(st.request_id)
             req = req_map[st.request_id]
             if req.preferred_instructor_id and req.preferred_instructor_id != res.instructor_id:
                 pref_viol += 1
@@ -233,17 +283,41 @@ def _compute_objective(
                 res.instructor_gender, "prefer_woman"
             ):
                 pref_viol += 1
+            if not req.locked:
+                moved = False
+                if req.original_vehicle_id and req.original_vehicle_id != res.vehicle_id:
+                    moved = True
+                if req.original_instructor_id and req.original_instructor_id != res.instructor_id:
+                    moved = True
+                if req.original_start_min is not None and req.original_start_min != st.start_min:
+                    moved = True
+                    disruption_cost += abs(st.start_min - req.original_start_min) * 20
+                if moved:
+                    disruption_cost += 10_000
 
-    counts = [len(rt.stops) for rt in routes if res_map[rt.vehicle_id].operational_ok]
-    imbalance = (max(counts) - min(counts)) if len(counts) > 1 else 0
+    unserved_reqs = [r for r in requests if r.request_id not in served_ids]
+    unserved_cost = 0
+    if unserved_reqs:
+        for r in unserved_reqs:
+            if r.locked:
+                disruption_cost += config.weight_disruption
+            else:
+                unserved_cost += config.weight_unserved + _unserved_priority_bonus(r)
+    elif unserved_count > 0:
+        unserved_cost = unserved_count * config.weight_unserved
 
-    unserved_cost = unserved_count * config.weight_unserved
-    disruption_cost = 0
+    utils = [
+        _resource_utilization(res_map[rt.vehicle_id], rt.total_training_min)
+        for rt in routes
+        if res_map[rt.vehicle_id].operational_ok
+    ]
+    imb_pct = int(round((max(utils) - min(utils)) * 100)) if len(utils) > 1 else 0
+
     dh_dist_cost = dh_m * config.weight_deadhead_m
     dh_time_cost = dh_min * config.weight_deadhead_min
     idle_cost = idle_min * config.weight_idle_min
     pref_cost = pref_viol * config.weight_preference_violation
-    imb_cost = imbalance * config.weight_workload_imbalance
+    imb_cost = imb_pct * config.weight_workload_imbalance
     total = (
         unserved_cost
         + disruption_cost
@@ -450,11 +524,13 @@ class NaiveBaselineSolver:
             )
             for res in resources
         ]
+        solver_ms = round((perf_counter() - t0) * 1000.0, 2)
+        vt0 = perf_counter()
         violations = validate_solution(
             requests, resources, routes, matrices, point_index_by_key
         )
+        validation_ms = round((perf_counter() - vt0) * 1000.0, 2)
         obj = _compute_objective(requests, resources, routes, len(unserved), config)
-        solver_ms = round((perf_counter() - t0) * 1000.0, 2)
         first_mat = next(iter(matrices.values())) if matrices else None
         return OptimizationResult(
             solver_name=self.solver_name,
@@ -465,6 +541,7 @@ class NaiveBaselineSolver:
             objective=obj,
             solver_ms=solver_ms,
             matrix_ms=matrix_ms,
+            validation_ms=validation_ms,
             is_approximate=first_mat.is_approximate if first_mat else True,
             provider_name=first_mat.provider if first_mat else "none",
         )
@@ -480,23 +557,19 @@ class GreedyInsertionSolver:
         requests: list[TrainingRequestInput],
         resources: list[FleetResourceInput],
         config: SolverConfig,
+        *,
+        precomputed: tuple[dict[str, TravelMatrix], dict[str, int], float] | None = None,
     ) -> OptimizationResult:
-        matrices, point_index_by_key, matrix_ms = _prepare_matrices(
-            db, routing_service, requests, resources
-        )
+        if precomputed is not None:
+            matrices, point_index_by_key, matrix_ms = precomputed
+        else:
+            matrices, point_index_by_key, matrix_ms = _prepare_matrices(
+                db, routing_service, requests, resources
+            )
         t0 = perf_counter()
         deadline = t0 + (config.time_limit_ms / 1000.0)
 
-        ordered = sorted(
-            requests,
-            key=lambda r: (
-                not r.locked,
-                -r.priority,
-                r.latest_start_min - r.earliest_start_min,
-                r.earliest_start_min,
-                r.request_id,
-            ),
-        )
+        ordered = sorted(requests, key=_fair_request_sort_key)
         seqs: dict[str, list[TrainingRequestInput]] = {r.vehicle_id: [] for r in resources}
         scheds: dict[str, list[tuple[TrainingRequestInput, int]]] = {r.vehicle_id: [] for r in resources}
         unserved: list[UnservedRequestDiagnostic] = []
@@ -513,7 +586,10 @@ class GreedyInsertionSolver:
                 )
                 continue
 
-            best_choice: tuple[int, str, list[TrainingRequestInput], list[tuple[TrainingRequestInput, int]]] | None = None
+            best_choice: (
+                tuple[int, float, str, list[TrainingRequestInput], list[tuple[TrainingRequestInput, int]]]
+                | None
+            ) = None
 
             # Build global learner and instructor intervals excluding candidate vehicle
             for res in resources:
@@ -563,18 +639,42 @@ class GreedyInsertionSolver:
                         res.instructor_gender, "prefer_woman"
                     ):
                         pref_pen += config.weight_preference_violation
+                    disruption_pen = 0
+                    if not req.locked:
+                        moved = False
+                        if req.original_vehicle_id and req.original_vehicle_id != res.vehicle_id:
+                            moved = True
+                        if req.original_instructor_id and req.original_instructor_id != res.instructor_id:
+                            moved = True
+                        if req.original_start_min is not None:
+                            placed_st = next(
+                                (st_t for r_it, st_t in cand_sched if r_it.request_id == req.request_id),
+                                None,
+                            )
+                            if placed_st is not None and placed_st != req.original_start_min:
+                                moved = True
+                                disruption_pen += abs(placed_st - req.original_start_min) * 20
+                        if moved:
+                            disruption_pen += 10_000
                     new_cost = (
                         new_route.total_deadhead_m * config.weight_deadhead_m
                         + math.ceil(new_route.total_deadhead_s / 60.0) * config.weight_deadhead_min
                         + new_route.total_idle_min * config.weight_idle_min
                         + pref_pen
+                        + disruption_pen
                     )
                     delta = new_cost - old_cost
-                    if best_choice is None or delta < best_choice[0]:
-                        best_choice = (delta, res.vehicle_id, cand_seq, cand_sched)
+                    util_after = _resource_utilization(res, new_route.total_training_min)
+                    candidate_key = (delta, round(util_after, 6), res.vehicle_id)
+                    if best_choice is None or candidate_key < (
+                        best_choice[0],
+                        best_choice[1],
+                        best_choice[2],
+                    ):
+                        best_choice = (delta, round(util_after, 6), res.vehicle_id, cand_seq, cand_sched)
 
             if best_choice is not None:
-                _, vid, new_seq, new_sched = best_choice
+                _, _, vid, new_seq, new_sched = best_choice
                 seqs[vid] = new_seq
                 scheds[vid] = new_sched
             else:
@@ -591,11 +691,13 @@ class GreedyInsertionSolver:
             )
             for res in resources
         ]
+        solver_ms = round((perf_counter() - t0) * 1000.0, 2)
+        vt0 = perf_counter()
         violations = validate_solution(
             requests, resources, routes, matrices, point_index_by_key
         )
+        validation_ms = round((perf_counter() - vt0) * 1000.0, 2)
         obj = _compute_objective(requests, resources, routes, len(unserved), config)
-        solver_ms = round((perf_counter() - t0) * 1000.0, 2)
         first_mat = next(iter(matrices.values())) if matrices else None
         return OptimizationResult(
             solver_name=self.solver_name,
@@ -606,6 +708,7 @@ class GreedyInsertionSolver:
             objective=obj,
             solver_ms=solver_ms,
             matrix_ms=matrix_ms,
+            validation_ms=validation_ms,
             is_approximate=first_mat.is_approximate if first_mat else True,
             provider_name=first_mat.provider if first_mat else "none",
         )
@@ -621,10 +724,16 @@ class OrToolsVrpSolver:
         requests: list[TrainingRequestInput],
         resources: list[FleetResourceInput],
         config: SolverConfig,
+        *,
+        precomputed: tuple[dict[str, TravelMatrix], dict[str, int], float] | None = None,
+        warm_start_routes: list[CandidateRoute] | None = None,
     ) -> OptimizationResult:
-        matrices, point_index_by_key, matrix_ms = _prepare_matrices(
-            db, routing_service, requests, resources
-        )
+        if precomputed is not None:
+            matrices, point_index_by_key, matrix_ms = precomputed
+        else:
+            matrices, point_index_by_key, matrix_ms = _prepare_matrices(
+                db, routing_service, requests, resources
+            )
         t0 = perf_counter()
 
         active_res_indices = [idx for idx, r in enumerate(resources) if r.operational_ok]
@@ -715,6 +824,11 @@ class OrToolsVrpSolver:
                             r_res.instructor_gender, "prefer_woman"
                         ):
                             cost += config.weight_preference_violation
+                        if not req.locked and (
+                            (req.original_vehicle_id and req.original_vehicle_id != r_res.vehicle_id)
+                            or (req.original_instructor_id and req.original_instructor_id != r_res.instructor_id)
+                        ):
+                            cost += 10_000
                     return cost
 
                 return cb
@@ -757,16 +871,31 @@ class OrToolsVrpSolver:
         time_dim.SetGlobalSpanCostCoefficient(0)
 
         for v_idx, res in enumerate(active_resources):
-            s_min = min((s[0] for s in res.shift_intervals), default=0)
-            s_max = max((s[1] for s in res.shift_intervals), default=1440)
+            time_dim.SetSpanCostCoefficientForVehicle(1, v_idx)
+            sorted_shifts = sorted(res.shift_intervals, key=lambda s: s[0])
+            s_min = min((s[0] for s in sorted_shifts), default=0)
+            s_max = max((s[1] for s in sorted_shifts), default=1440)
             start_idx = routing.Start(v_idx)
             end_idx = routing.End(v_idx)
             time_dim.CumulVar(start_idx).SetRange(s_min, s_max)
             time_dim.CumulVar(end_idx).SetRange(s_min, s_max)
 
-            # Mandatory breaks + unavailable gaps via OR-Tools break intervals
+            # Mandatory breaks, unavailable gaps, and split-shift gaps via OR-Tools break intervals
             breaks = []
             solver = routing.solver()
+            for idx_s in range(len(sorted_shifts) - 1):
+                gap_start = sorted_shifts[idx_s][1]
+                gap_end = sorted_shifts[idx_s + 1][0]
+                if gap_end > gap_start:
+                    breaks.append(
+                        solver.FixedDurationIntervalVar(
+                            gap_start,
+                            gap_start,
+                            gap_end - gap_start,
+                            False,
+                            f"split_gap_{v_idx}_{gap_start}",
+                        )
+                    )
             for b_early, b_late, b_dur in res.mandatory_breaks:
                 breaks.append(
                     solver.FixedDurationIntervalVar(
@@ -805,7 +934,11 @@ class OrToolsVrpSolver:
                 time_dim.CumulVar(idx).SetRange(req.locked_start_min, req.locked_start_min)
             else:
                 time_dim.CumulVar(idx).SetRange(req.earliest_start_min, req.latest_start_min)
-            penalty = config.weight_disruption if req.locked else config.weight_unserved
+            penalty = (
+                config.weight_disruption
+                if req.locked
+                else config.weight_unserved + _unserved_priority_bonus(req)
+            )
             routing.AddDisjunction([idx], penalty)
             routing.VehicleVar(idx).SetValues(allowed + [-1])
 
@@ -818,10 +951,37 @@ class OrToolsVrpSolver:
         )
         search_params.time_limit.FromMilliseconds(max(50, config.time_limit_ms))
 
-        solution = routing.SolveWithParameters(search_params)
+        solution = None
+        if warm_start_routes:
+            req_idx_by_id = {req.request_id: idx for idx, req in enumerate(requests)}
+            route_by_vid = {rt.vehicle_id: rt for rt in warm_start_routes}
+            init_routes = []
+            for res in active_resources:
+                rt = route_by_vid.get(res.vehicle_id)
+                init_routes.append(
+                    [
+                        manager.NodeToIndex(2 * num_v + req_idx_by_id[st.request_id])
+                        for st in (rt.stops if rt else [])
+                        if st.request_id in req_idx_by_id
+                    ]
+                )
+            initial_assignment = routing.ReadAssignmentFromRoutes(init_routes, True)
+            if initial_assignment is not None:
+                solution = routing.SolveFromAssignmentWithParameters(
+                    initial_assignment, search_params
+                )
+        if solution is None:
+            solution = routing.SolveWithParameters(search_params)
         if solution is None:
             # Deterministic fallback to GreedyInsertionSolver if OR-Tools finds no assignment
-            return GreedyInsertionSolver().solve(db, routing_service, requests, resources, config)
+            return GreedyInsertionSolver().solve(
+                db,
+                routing_service,
+                requests,
+                resources,
+                config,
+                precomputed=(matrices, point_index_by_key, matrix_ms),
+            )
 
         seqs_by_vid: dict[str, list[tuple[TrainingRequestInput, int]]] = {
             r.vehicle_id: [] for r in resources
@@ -847,14 +1007,22 @@ class OrToolsVrpSolver:
             )
             for res in resources
         ]
+        solver_ms = round((perf_counter() - t0) * 1000.0, 2)
+        vt0 = perf_counter()
         violations = validate_solution(
             requests, resources, routes, matrices, point_index_by_key
         )
+        validation_ms = round((perf_counter() - vt0) * 1000.0, 2)
         if violations:
             # If split shifts / learner overlaps across vehicles caused a violation,
             # repair cleanly via GreedyInsertionSolver which enforces all cross-vehicle overlaps.
             greedy_res = GreedyInsertionSolver().solve(
-                db, routing_service, requests, resources, config
+                db,
+                routing_service,
+                requests,
+                resources,
+                config,
+                precomputed=(matrices, point_index_by_key, matrix_ms),
             )
             greedy_res.metadata["fallback_from_ortools_violations"] = violations
             return greedy_res
@@ -865,7 +1033,6 @@ class OrToolsVrpSolver:
             if req.request_id not in served_ids
         ]
         obj = _compute_objective(requests, resources, routes, len(unserved), config)
-        solver_ms = round((perf_counter() - t0) * 1000.0, 2)
         first_mat = next(iter(matrices.values())) if matrices else None
         return OptimizationResult(
             solver_name=self.solver_name,
@@ -876,9 +1043,94 @@ class OrToolsVrpSolver:
             objective=obj,
             solver_ms=solver_ms,
             matrix_ms=matrix_ms,
+            validation_ms=validation_ms,
             is_approximate=first_mat.is_approximate if first_mat else True,
             provider_name=first_mat.provider if first_mat else "none",
         )
+
+
+class HybridSolver:
+    solver_name = "hybrid"
+
+    def solve(
+        self,
+        db: Session | None,
+        routing_service: CachedRoutingService,
+        requests: list[TrainingRequestInput],
+        resources: list[FleetResourceInput],
+        config: SolverConfig,
+    ) -> OptimizationResult:
+        precomputed = _prepare_matrices(db, routing_service, requests, resources)
+        _, _, matrix_ms = precomputed
+        t0 = perf_counter()
+
+        greedy_budget = max(50, min(config.time_limit_ms - 50, int(config.time_limit_ms * 0.7)))
+        greedy_cfg = SolverConfig(
+            solver_name="greedy",
+            time_limit_ms=greedy_budget,
+            weight_unserved=config.weight_unserved,
+            weight_disruption=config.weight_disruption,
+            weight_deadhead_m=config.weight_deadhead_m,
+            weight_deadhead_min=config.weight_deadhead_min,
+            weight_idle_min=config.weight_idle_min,
+            weight_preference_violation=config.weight_preference_violation,
+            weight_workload_imbalance=config.weight_workload_imbalance,
+        )
+        greedy_res = GreedyInsertionSolver().solve(
+            db, routing_service, requests, resources, greedy_cfg, precomputed=precomputed
+        )
+
+        candidates: list[OptimizationResult] = []
+        if not greedy_res.constraint_violations:
+            candidates.append(greedy_res)
+
+        elapsed_ms = (perf_counter() - t0) * 1000.0
+        rem_ms = int(config.time_limit_ms - elapsed_ms - 30)
+        if rem_ms >= 50 and requests and any(r.operational_ok for r in resources):
+            ort_cfg = SolverConfig(
+                solver_name="ortools_gls",
+                time_limit_ms=rem_ms,
+                weight_unserved=config.weight_unserved,
+                weight_disruption=config.weight_disruption,
+                weight_deadhead_m=config.weight_deadhead_m,
+                weight_deadhead_min=config.weight_deadhead_min,
+                weight_idle_min=config.weight_idle_min,
+                weight_preference_violation=config.weight_preference_violation,
+                weight_workload_imbalance=config.weight_workload_imbalance,
+            )
+            ort_res = OrToolsVrpSolver().solve(
+                db,
+                routing_service,
+                requests,
+                resources,
+                ort_cfg,
+                precomputed=precomputed,
+                warm_start_routes=greedy_res.routes if not greedy_res.constraint_violations else None,
+            )
+            if not ort_res.constraint_violations:
+                candidates.append(ort_res)
+
+        best = (
+            min(candidates, key=lambda c: c.objective.total)
+            if candidates
+            else greedy_res
+        )
+        total_solver_ms = round((perf_counter() - t0) * 1000.0, 2)
+        total_val_ms = round(sum(c.validation_ms for c in candidates) or greedy_res.validation_ms, 2)
+        best.solver_name = self.solver_name
+        best.solver_ms = total_solver_ms
+        best.matrix_ms = matrix_ms
+        best.validation_ms = total_val_ms
+        best.metadata["selected_candidate"] = (
+            "ortools_gls"
+            if len(candidates) > 1 and best is candidates[1]
+            else "greedy"
+        )
+        best.metadata["candidates"] = [
+            {"solver": c.solver_name, "objective_total": c.objective.total, "solver_ms": c.solver_ms}
+            for c in candidates
+        ]
+        return best
 
 
 def solve_fleet_routes(
@@ -893,4 +1145,6 @@ def solve_fleet_routes(
         return NaiveBaselineSolver().solve(db, routing_service, requests, resources, cfg)
     if cfg.solver_name == "greedy":
         return GreedyInsertionSolver().solve(db, routing_service, requests, resources, cfg)
-    return OrToolsVrpSolver().solve(db, routing_service, requests, resources, cfg)
+    if cfg.solver_name == "ortools_gls":
+        return OrToolsVrpSolver().solve(db, routing_service, requests, resources, cfg)
+    return HybridSolver().solve(db, routing_service, requests, resources, cfg)

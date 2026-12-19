@@ -86,7 +86,7 @@ class PreviewRequestItem(BaseModel):
 
 class RoutePreviewInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    solver_name: Literal["ortools_gls", "greedy", "naive"] = "ortools_gls"
+    solver_name: Literal["hybrid", "ortools_gls", "greedy", "naive"] = "hybrid"
     time_limit_ms: int = Field(1500, ge=50, le=15000)
     include_baseline: bool = True
     synthetic_fleet_size: int | None = Field(None, ge=1, le=100)
