@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Literal
 from uuid import UUID
 
@@ -28,6 +28,7 @@ from app.db.models import (
     VehicleBranchTransfer,
     VehicleExpense,
     WorkOrder,
+    WorkspacePreference,
 )
 from app.db.session import DB
 
@@ -70,6 +71,30 @@ def require_branch_access(db: DB, m: Member, branch_id: UUID) -> None:
     allowed = permitted_branch_ids(db, m)
     if allowed is not None:
         require(branch_id in allowed, 403, "Access denied for this branch")
+
+
+def resolve_branch_filter(
+    db: DB, m: Member, branch_id_param: UUID | None = None
+) -> set[UUID] | None:
+    """Resolve effective branch_id filter when multi_branch is enabled.
+
+    Returns None when no branch restriction applies (multi_branch disabled or
+    org-wide user with 'All branches' selected). Otherwise returns a set of
+    allowed branch UUIDs.
+    """
+    if not is_multi_branch_enabled(db, m.school_id):
+        return None
+    allowed = permitted_branch_ids(db, m)
+    if branch_id_param is not None:
+        require_branch_access(db, m, branch_id_param)
+        return {branch_id_param}
+    wp = db.scalar(
+        select(WorkspacePreference).filter_by(school_id=m.school_id, member_id=m.id)
+    )
+    if wp and wp.selected_branch_id:
+        if allowed is None or wp.selected_branch_id in allowed:
+            return {wp.selected_branch_id}
+    return allowed
 
 
 class BranchCreateInput(BaseModel):
@@ -142,14 +167,40 @@ def _serialize_branch(b: Branch) -> dict:
 
 
 @router.get("")
-def list_branches(db: DB, m: Member):
+def list_branches(
+    db: DB,
+    m: Member,
+    q: str | None = Query(None),
+    active: bool | None = Query(None),
+    page: int = Query(1, ge=1),
+    page_size: int = Query(25, ge=1, le=100),
+):
     _require_multi_branch(db, m.school_id)
     allowed = permitted_branch_ids(db, m)
     stmt = select(Branch).filter_by(school_id=m.school_id)
     if allowed is not None:
         stmt = stmt.filter(Branch.id.in_(allowed))
-    rows = db.scalars(stmt.order_by(Branch.is_primary.desc(), Branch.name.asc())).all()
-    return {"items": [_serialize_branch(b) for b in rows]}
+    if active is not None:
+        stmt = stmt.filter(Branch.active.is_(active))
+    if q and q.strip():
+        like = f"%{q.strip()}%"
+        stmt = stmt.filter(
+            Branch.name.ilike(like)
+            | Branch.code.ilike(like)
+            | Branch.address.ilike(like)
+        )
+    total = db.scalar(select(func.count()).select_from(stmt.subquery())) or 0
+    rows = db.scalars(
+        stmt.order_by(Branch.is_primary.desc(), Branch.name.asc())
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+    ).all()
+    return {
+        "items": [_serialize_branch(b) for b in rows],
+        "total": int(total),
+        "page": page,
+        "page_size": page_size,
+    }
 
 
 @router.post("", status_code=201)
@@ -574,6 +625,19 @@ def branch_analytics(db: DB, m: Member):
             )
             or 0
         )
+        active_vehicles = (
+            db.scalar(
+                select(func.count(Vehicle.id)).filter(
+                    Vehicle.school_id == m.school_id,
+                    Vehicle.branch_id == b.id,
+                    Vehicle.operational_status != "retired",
+                )
+            )
+            or 0
+        )
+        profit_p = int(inv_paid) - int(expenses_p)
+        inst_cap = max(1, int(inst_cnt) * 60)
+        veh_cap = max(1, int(active_vehicles) * 80)
         rows.append(
             {
                 "branch_id": str(b.id),
@@ -590,8 +654,20 @@ def branch_analytics(db: DB, m: Member):
                 "collected_paise": int(inv_paid),
                 "receivables_paise": max(0, int(inv_tot) - int(inv_paid)),
                 "operating_expenses_paise": int(expenses_p),
+                "profitability_paise": profit_p,
                 "vehicles_count": int(veh_cnt),
                 "instructors_count": int(inst_cnt),
+                "instructor_utilization_pct": min(
+                    100.0, round((int(les_comp) / inst_cap * 100.0), 1)
+                )
+                if inst_cnt > 0
+                else 0.0,
+                "fleet_utilization_pct": min(
+                    100.0, round((int(les_comp) / veh_cap * 100.0), 1)
+                )
+                if active_vehicles > 0
+                else 0.0,
+                "training_capacity_lessons": int(inst_cnt) * 60 + int(active_vehicles) * 20,
                 "lessons_total": int(les_tot),
                 "lessons_completed": int(les_comp),
                 "completion_rate_pct": round((les_comp / les_tot * 100.0), 1)
@@ -601,10 +677,90 @@ def branch_analytics(db: DB, m: Member):
             }
         )
 
+    # 6-month historical growth series by branch
+    today = datetime.now(timezone.utc).date()
+    months: list[tuple[str, date, date]] = []
+    cur_y, cur_m = today.year, today.month
+    for offset in range(5, -1, -1):
+        m_idx = cur_m - offset
+        y = cur_y
+        while m_idx <= 0:
+            m_idx += 12
+            y -= 1
+        start_d = date(y, m_idx, 1)
+        next_m = m_idx + 1 if m_idx < 12 else 1
+        next_y = y if m_idx < 12 else y + 1
+        end_d = date(next_y, next_m, 1) - timedelta(days=1)
+        months.append((f"{y:04d}-{m_idx:02d}", start_d, end_d))
+
+    monthly_growth = []
+    for label, start_d, end_d in months:
+        start_dt = datetime.combine(start_d, datetime.min.time(), tzinfo=timezone.utc)
+        end_dt = datetime.combine(end_d, datetime.max.time(), tzinfo=timezone.utc)
+        for b in branches:
+            rev_p = (
+                db.scalar(
+                    select(func.coalesce(func.sum(Invoice.paid_paise), 0)).filter(
+                        Invoice.school_id == m.school_id,
+                        Invoice.branch_id == b.id,
+                        Invoice.issue_date >= start_d,
+                        Invoice.issue_date <= end_d,
+                        Invoice.document_status != "VOID",
+                    )
+                )
+                or 0
+            )
+            exp_p = (
+                db.scalar(
+                    select(func.coalesce(func.sum(VehicleExpense.amount_paise), 0)).filter(
+                        VehicleExpense.school_id == m.school_id,
+                        VehicleExpense.branch_id == b.id,
+                        VehicleExpense.expense_date >= start_d,
+                        VehicleExpense.expense_date <= end_d,
+                    )
+                )
+                or 0
+            )
+            enq_m = (
+                db.scalar(
+                    select(func.count(Enquiry.id)).filter(
+                        Enquiry.school_id == m.school_id,
+                        Enquiry.branch_id == b.id,
+                        Enquiry.created >= start_dt,
+                        Enquiry.created <= end_dt,
+                    )
+                )
+                or 0
+            )
+            enr_m = (
+                db.scalar(
+                    select(func.count(Enrollment.id)).filter(
+                        Enrollment.school_id == m.school_id,
+                        Enrollment.branch_id == b.id,
+                        Enrollment.created >= start_dt,
+                        Enrollment.created <= end_dt,
+                    )
+                )
+                or 0
+            )
+            monthly_growth.append(
+                {
+                    "month": label,
+                    "branch_id": str(b.id),
+                    "branch_name": b.name,
+                    "revenue_paise": int(rev_p),
+                    "expenses_paise": int(exp_p),
+                    "enquiries_count": int(enq_m),
+                    "enrollments_count": int(enr_m),
+                }
+            )
+
     tot_enq = sum(r["enquiries_count"] for r in rows)
     tot_conv = sum(r["converted_enquiries"] for r in rows)
     tot_les = sum(r["lessons_total"] for r in rows)
     tot_comp = sum(r["lessons_completed"] for r in rows)
+    tot_collected = sum(r["collected_paise"] for r in rows)
+    tot_exp = sum(r["operating_expenses_paise"] for r in rows)
     return {
         "consolidated": {
             "enquiries_count": tot_enq,
@@ -614,15 +770,156 @@ def branch_analytics(db: DB, m: Member):
             else 0.0,
             "active_enrollments": sum(r["active_enrollments"] for r in rows),
             "invoiced_paise": sum(r["invoiced_paise"] for r in rows),
-            "collected_paise": sum(r["collected_paise"] for r in rows),
+            "collected_paise": tot_collected,
             "receivables_paise": sum(r["receivables_paise"] for r in rows),
-            "operating_expenses_paise": sum(r["operating_expenses_paise"] for r in rows),
+            "operating_expenses_paise": tot_exp,
+            "profitability_paise": tot_collected - tot_exp,
             "completion_rate_pct": round((tot_comp / tot_les * 100.0), 1)
             if tot_les > 0
             else 0.0,
         },
         "branches": rows,
+        "monthly_growth": monthly_growth,
     }
+
+
+@router.get("/{branch_id}")
+def get_branch_detail(branch_id: UUID, db: DB, m: Member):
+    _require_multi_branch(db, m.school_id)
+    require_branch_access(db, m, branch_id)
+    b = db.scalar(select(Branch).filter_by(school_id=m.school_id, id=branch_id))
+    require(b is not None, 404, "Branch not found")
+
+    staff_rows = db.execute(
+        select(BranchMembership, User.name, User.email)
+        .join(
+            Membership,
+            (Membership.school_id == BranchMembership.school_id)
+            & (Membership.id == BranchMembership.member_id),
+        )
+        .join(User, User.id == Membership.user_id)
+        .filter(
+            BranchMembership.school_id == m.school_id,
+            BranchMembership.branch_id == b.id,
+            BranchMembership.active.is_(True),
+        )
+        .order_by(User.name.asc())
+    ).all()
+
+    vehicles = db.scalars(
+        select(Vehicle)
+        .filter_by(school_id=m.school_id, branch_id=b.id)
+        .order_by(Vehicle.fleet_code.asc())
+    ).all()
+
+    transfers = db.scalars(
+        select(VehicleBranchTransfer)
+        .filter(
+            VehicleBranchTransfer.school_id == m.school_id,
+            (VehicleBranchTransfer.from_branch_id == b.id)
+            | (VehicleBranchTransfer.to_branch_id == b.id),
+        )
+        .order_by(VehicleBranchTransfer.created.desc())
+        .limit(20)
+    ).all()
+
+    active_enrollments = (
+        db.scalar(
+            select(func.count(Enrollment.id)).filter(
+                Enrollment.school_id == m.school_id,
+                Enrollment.branch_id == b.id,
+                Enrollment.status == "ACTIVE",
+            )
+        )
+        or 0
+    )
+    upcoming_lessons = (
+        db.scalar(
+            select(func.count(ScheduledLesson.id)).filter(
+                ScheduledLesson.school_id == m.school_id,
+                ScheduledLesson.branch_id == b.id,
+                ScheduledLesson.status == "CONFIRMED",
+                ScheduledLesson.planned_end_at >= now(),
+            )
+        )
+        or 0
+    )
+
+    return {
+        "branch": _serialize_branch(b),
+        "metrics": {
+            "active_enrollments": int(active_enrollments),
+            "upcoming_lessons": int(upcoming_lessons),
+            "vehicles_count": len(vehicles),
+            "staff_count": len(staff_rows),
+        },
+        "staff": [
+            {
+                "member_id": str(bm.member_id),
+                "name": name,
+                "email": email,
+                "branch_role": bm.branch_role,
+                "is_primary": bm.is_primary,
+            }
+            for bm, name, email in staff_rows
+        ],
+        "vehicles": [
+            {
+                "id": str(v.id),
+                "fleet_code": v.fleet_code,
+                "registration_number": v.registration_number,
+                "manufacturer": v.manufacturer,
+                "model": v.model,
+                "vehicle_category": v.vehicle_category,
+                "operational_status": v.operational_status,
+            }
+            for v in vehicles
+        ],
+        "recent_transfers": [
+            {
+                "id": str(t.id),
+                "vehicle_id": str(t.vehicle_id),
+                "from_branch_id": str(t.from_branch_id) if t.from_branch_id else None,
+                "to_branch_id": str(t.to_branch_id),
+                "odometer_km": t.odometer_km,
+                "notes": t.notes,
+                "created": t.created.isoformat(),
+            }
+            for t in transfers
+        ],
+    }
+
+
+@router.put("/{branch_id}/vehicles/{vehicle_id}")
+def assign_vehicle_to_branch(
+    branch_id: UUID, vehicle_id: UUID, db: DB, m: Member, actor: Actor
+):
+    _require_multi_branch(db, m.school_id)
+    require(
+        bool(roles(db, m) & {"owner", "admin"}),
+        403,
+        "Only owners or administrators can assign vehicles to branches",
+    )
+    b = db.scalar(select(Branch).filter_by(school_id=m.school_id, id=branch_id))
+    require(b is not None, 404, "Branch not found")
+    veh = db.scalar(select(Vehicle).filter_by(school_id=m.school_id, id=vehicle_id))
+    require(veh is not None, 404, "Vehicle not found")
+    prev = veh.branch_id
+    veh.branch_id = b.id
+    if prev != b.id:
+        db.add(
+            VehicleBranchTransfer(
+                school_id=m.school_id,
+                vehicle_id=veh.id,
+                from_branch_id=prev,
+                to_branch_id=b.id,
+                transferred_by_member_id=m.id,
+                status="COMPLETED",
+                notes=f"Assigned to {b.name}",
+            )
+        )
+    audit(db, "vehicle.branch_assigned", veh, actor, m.school_id, branch_id=str(b.id))
+    return {"ok": True, "branch_id": str(b.id), "vehicle_id": str(veh.id)}
 
 
 def seed_multi_branch_demo(db: DB, school_id: UUID) -> dict:

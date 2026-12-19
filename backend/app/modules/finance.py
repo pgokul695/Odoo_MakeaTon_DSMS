@@ -847,12 +847,17 @@ def list_invoices_paged(
     sort_dir: Literal["asc", "desc"] = Query("desc"),
     page: int = Query(1, ge=1),
     page_size: int = Query(25, ge=1, le=100),
+    branch_id: UUID | None = Query(None),
 ):
+    from app.modules.branches import resolve_branch_filter
+
     require(m.school_id == school_id, 403, "Access denied")
     r = roles(db, m)
     stmt = select(Invoice).filter_by(school_id=school_id)
     if r & {"owner", "admin", "office", "instructor"}:
-        pass
+        branch_ids = resolve_branch_filter(db, m, branch_id)
+        if branch_ids is not None:
+            stmt = stmt.filter(Invoice.branch_id.in_(branch_ids))
     elif "student" in r:
         stmt = stmt.filter(Invoice.learner_id == m.id)
     elif "parent" in r:

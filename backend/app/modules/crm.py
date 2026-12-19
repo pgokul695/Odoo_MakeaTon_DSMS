@@ -260,9 +260,15 @@ def list_enquiries(
     page_size: int = Query(25, ge=1, le=500),
     sort_by: str = Query("updated"),
     sort_dir: str = Query("desc"),
+    branch_id: UUID | None = Query(None),
 ):
+    from app.modules.branches import resolve_branch_filter
+
     privileged = _require_crm_access(db, m)
     stmt = select(Enquiry).filter(Enquiry.school_id == m.school_id)
+    branch_ids = resolve_branch_filter(db, m, branch_id)
+    if branch_ids is not None:
+        stmt = stmt.filter(Enquiry.branch_id.in_(branch_ids))
     if not include_archived:
         stmt = stmt.filter(Enquiry.duplicate_of_enquiry_id.is_(None))
     if not privileged:
