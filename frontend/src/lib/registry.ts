@@ -17,6 +17,10 @@ export type ActionIconId =
   | "reports"
   | "route_preview"
   | "garage"
+  | "simulators"
+  | "payroll"
+  | "accounting"
+  | "branches"
   | "referrals"
   | "documents"
   | "transport"
@@ -241,6 +245,58 @@ export const ACTION_REGISTRY: RegistryEntry[] = [
     keywords: ["routing", "optimization", "vrp", "or-tools", "deadhead", "benchmark"],
     requiredPermissions: ["routing.preview"],
     requiredCapabilities: ["core.routing_optimization"],
+    contexts: ["sidebar", "quick_link", "command_palette"],
+  },
+  {
+    id: "simulators",
+    label: "Simulators",
+    description: "Simulator bays and sessions",
+    category: "Navigation",
+    navGroup: "Training",
+    icon: "schedule",
+    href: "/simulators",
+    keywords: ["simulator", "bays", "sessions", "training"],
+    requiredPermissions: ["courses.read"],
+    requiredCapabilities: ["simulator.sessions"],
+    contexts: ["sidebar", "quick_link", "command_palette"],
+  },
+  {
+    id: "payroll",
+    label: "Payroll",
+    description: "Staff compensation and payroll runs",
+    category: "Administration",
+    navGroup: "Finance",
+    icon: "finance",
+    href: "/payroll",
+    keywords: ["payroll", "salary", "staff", "payouts"],
+    requiredPermissions: ["finance.manage"],
+    requiredCapabilities: ["staff.payroll"],
+    contexts: ["sidebar", "quick_link", "command_palette"],
+  },
+  {
+    id: "accounting",
+    label: "Accounting",
+    description: "Trial balance, GST summary, and ledgers",
+    category: "Administration",
+    navGroup: "Finance",
+    icon: "finance",
+    href: "/accounting",
+    keywords: ["accounting", "ledger", "trial balance", "gst", "credit notes"],
+    requiredPermissions: ["finance.manage"],
+    requiredCapabilities: ["finance.ledgers"],
+    contexts: ["sidebar", "quick_link", "command_palette"],
+  },
+  {
+    id: "branches",
+    label: "Branches",
+    description: "Locations, transfers, and branch comparison",
+    category: "Administration",
+    navGroup: "Administration",
+    icon: "extensions",
+    href: "/branches",
+    keywords: ["branches", "locations", "transfers", "kakkanad", "edappally", "aluva"],
+    requiredPermissions: ["extensions.read"],
+    requiredCapabilities: ["school.multi_branch"],
     contexts: ["sidebar", "quick_link", "command_palette"],
   },
   {

@@ -297,7 +297,10 @@ def list_enrollments_paged(
     sort_dir: Literal["asc", "desc"] = Query("desc"),
     page: int = Query(1, ge=1),
     page_size: int = Query(25, ge=1, le=100),
+    branch_id: UUID | None = Query(None),
 ):
+    from app.modules.branches import resolve_branch_filter
+
     sid = m.school_id
     r = roles(db, m)
     privileged = bool(r & {"owner", "admin", "office"})
@@ -316,6 +319,10 @@ def list_enrollments_paged(
         .join(User, User.id == Membership.user_id)
         .filter(Enrollment.school_id == sid)
     )
+    if privileged:
+        branch_ids = resolve_branch_filter(db, m, branch_id)
+        if branch_ids is not None:
+            stmt = stmt.filter(Enrollment.branch_id.in_(branch_ids))
     if not privileged:
         allowed_ids: set[UUID] = set()
         if "student" in r:

@@ -23,6 +23,7 @@ class ExtensionDefinition:
     config_schema: type[BaseModel] | None = None
     responsibility_contract: str = ""
     test_only: bool = False
+    visible: bool = True
 
 
 EXTENSIONS: dict[str, ExtensionDefinition] = {
@@ -61,8 +62,9 @@ EXTENSIONS: dict[str, ExtensionDefinition] = {
         id="simulator",
         name="Simulator Management",
         description="Driving simulator bays, session booking, and competency tracking.",
-        status="planned",
+        status="available",
         capabilities=("simulator.sessions",),
+        permissions=("simulator.read", "simulator.manage"),
     ),
     "referrals_advanced": ExtensionDefinition(
         id="referrals_advanced",
@@ -70,58 +72,41 @@ EXTENSIONS: dict[str, ExtensionDefinition] = {
         description="Multi-tier referral attribution, promo codes, and reward payouts.",
         status="planned",
         capabilities=("referrals.incentives",),
+        visible=False,
     ),
     "multi_branch": ExtensionDefinition(
         id="multi_branch",
         name="Multi-Branch Operations",
         description="Cross-branch scheduling, fleet transfers, and consolidated reporting.",
-        status="planned",
+        status="available",
         capabilities=("school.multi_branch",),
+        permissions=("branches.read", "branches.manage"),
     ),
     "accounting_advanced": ExtensionDefinition(
         id="accounting_advanced",
         name="Advanced Accounting",
         description="GST ledgers, credit notes, instructor payroll exports, and reconciliations.",
-        status="planned",
+        status="available",
         capabilities=("finance.ledgers",),
+        permissions=("accounting.read", "accounting.manage"),
     ),
     "payroll": ExtensionDefinition(
         id="payroll",
         name="Staff Management & Payroll",
         description="Instructor teaching-hour compensation, attendance, and payouts.",
-        status="planned",
+        status="available",
         capabilities=("staff.payroll",),
-    ),
-    "pickup_routing": ExtensionDefinition(
-        id="pickup_routing",
-        name="Pick-up Route Optimisation",
-        description="Home pick-up clustering, travel-buffer estimation, and route sheets.",
-        status="planned",
-        capabilities=("scheduling.pickup_routing",),
-    ),
-    "analytics_advanced": ExtensionDefinition(
-        id="analytics_advanced",
-        name="Advanced Analytics",
-        description="Cohort conversion funnels, fleet utilization, and pass-rate trends.",
-        status="planned",
-        capabilities=("analytics.advanced",),
-    ),
-    "whatsapp": ExtensionDefinition(
-        id="whatsapp",
-        name="WhatsApp Notifications",
-        description="Automated lesson reminders and fee receipts over WhatsApp Business.",
-        status="planned",
-        capabilities=("notifications.whatsapp",),
+        permissions=("payroll.read", "payroll.manage"),
     ),
 }
 
 
 def list_extensions(*, include_test_only: bool = False) -> list[ExtensionDefinition]:
-    """Return registered extensions, excluding test-only fixtures by default."""
+    """Return registered extensions, excluding test-only and hidden entries by default."""
     return [
         ext
         for ext in EXTENSIONS.values()
-        if include_test_only or not ext.test_only
+        if ext.visible and (include_test_only or not ext.test_only)
     ]
 
 

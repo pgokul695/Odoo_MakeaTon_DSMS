@@ -114,9 +114,9 @@ def test_extensions_registry_dependencies_and_authorization(client, db, monkeypa
     c = client
     s1 = login(c, "owner", "firstgear")
 
-    # Planned extension (simulator) cannot be enabled
+    # Planned extension (referrals_advanced) cannot be enabled
     planned = c.put(
-        f"/api/v1/schools/{s1['id']}/extensions/simulator",
+        f"/api/v1/schools/{s1['id']}/extensions/referrals_advanced",
         json={"enabled": True},
     )
     assert planned.status_code == 400

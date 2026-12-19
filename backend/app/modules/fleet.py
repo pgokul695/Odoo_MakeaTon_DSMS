@@ -418,9 +418,15 @@ def list_vehicles_paged(
     group_by: Literal["none", "category", "operational_status", "compliance_status"] = "none",
     page: int = Query(1, ge=1),
     page_size: int = Query(25, ge=1, le=100),
+    branch_id: UUID | None = Query(None),
 ):
+    from app.modules.branches import resolve_branch_filter
+
     _require_perm(db, m, "fleet.read")
     stmt = select(Vehicle).filter(Vehicle.school_id == m.school_id)
+    branch_ids = resolve_branch_filter(db, m, branch_id)
+    if branch_ids is not None:
+        stmt = stmt.filter(Vehicle.branch_id.in_(branch_ids))
     if q.strip():
         pat = f"%{q.strip()}%"
         stmt = stmt.filter(

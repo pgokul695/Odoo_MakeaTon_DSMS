@@ -12,8 +12,9 @@ from app.core.capabilities import (
 )
 from app.core.permissions import Actor, membership, roles
 from app.core.security import audit, lock, require
-from app.db.models import Membership, Preference, School, WorkspacePreference
+from app.db.models import Branch, Membership, Preference, School, WorkspacePreference
 from app.db.session import DB
+from app.modules.branches import permitted_branch_ids, require_branch_access
 from app.modules.notifications import unread_notification_count
 
 router = APIRouter()
@@ -95,6 +96,10 @@ VALID_DESTINATIONS = frozenset(
         "/notifications",
         "/settings",
         "/settings/extensions",
+        "/simulators",
+        "/payroll",
+        "/accounting",
+        "/branches",
     }
 )
 
@@ -133,6 +138,7 @@ class WorkspacePreferenceUpdate(BaseModel):
     default_destination: str | None = Field(None, max_length=80)
     recent_destinations: list[RecentDestination] | None = Field(None, max_length=10)
     users_view_prefs: UsersViewPrefs | None = None
+    selected_branch_id: UUID | None = None
 
     @field_validator("pinned_actions")
     @classmethod
@@ -193,6 +199,7 @@ def _serialize_workspace_pref(wp: WorkspacePreference | None):
             "default_destination": None,
             "recent_destinations": [],
             "users_view_prefs": None,
+            "selected_branch_id": None,
         }
     return {
         "pinned_actions": wp.pinned_actions,
@@ -202,6 +209,7 @@ def _serialize_workspace_pref(wp: WorkspacePreference | None):
         "default_destination": wp.default_destination,
         "recent_destinations": wp.recent_destinations or [],
         "users_view_prefs": wp.users_view_prefs,
+        "selected_branch_id": str(wp.selected_branch_id) if wp.selected_branch_id else None,
     }
 
 
@@ -223,6 +231,18 @@ def get_workspace(db: DB, actor: Actor):
         perms = effective_permissions(db, m)
         caps = effective_capabilities(db, s.id)
         enabled_exts = enabled_school_extensions(db, s.id)
+        branches_list: list[dict] = []
+        if "multi_branch" in enabled_exts:
+            allowed_b = permitted_branch_ids(db, m)
+            b_stmt = select(Branch).filter_by(school_id=s.id, active=True)
+            if allowed_b is not None:
+                b_stmt = b_stmt.filter(Branch.id.in_(allowed_b))
+            branches_list = [
+                {"id": str(b.id), "code": b.code, "name": b.name, "is_primary": b.is_primary}
+                for b in db.scalars(
+                    b_stmt.order_by(Branch.is_primary.desc(), Branch.name.asc())
+                ).all()
+            ]
         active_school = {
             "id": str(s.id),
             "name": s.name,
@@ -233,6 +253,7 @@ def get_workspace(db: DB, actor: Actor):
             "permissions": perms,
             "capabilities": caps,
             "enabled_extensions": enabled_exts,
+            "branches": branches_list,
         }
 
     return {
@@ -323,17 +344,21 @@ def update_preferences(data: WorkspacePreferenceUpdate, db: DB, actor: Actor):
             pref.school_id = data.school_id
             audit(db, "school.selected", m, actor, data.school_id)
 
-    has_workspace_fields = any(
-        val is not None
-        for val in (
-            data.pinned_actions,
-            data.widget_order,
-            data.hidden_widgets,
-            data.sidebar_collapsed,
-            data.default_destination,
-            data.recent_destinations,
-            data.users_view_prefs,
+    has_workspace_fields = (
+        any(
+            val is not None
+            for val in (
+                data.pinned_actions,
+                data.widget_order,
+                data.hidden_widgets,
+                data.sidebar_collapsed,
+                data.default_destination,
+                data.recent_destinations,
+                data.users_view_prefs,
+            )
         )
+        or "selected_branch_id" in data.model_fields_set
+        or "default_destination" in data.model_fields_set
     )
     if has_workspace_fields:
         sid = data.target_school_id or data.school_id or pref.school_id
@@ -368,6 +393,16 @@ def update_preferences(data: WorkspacePreferenceUpdate, db: DB, actor: Actor):
             ]
         if data.users_view_prefs is not None:
             wp.users_view_prefs = data.users_view_prefs.model_dump()
+        if "selected_branch_id" in data.model_fields_set:
+            if data.selected_branch_id is not None:
+                br = db.scalar(
+                    select(Branch).filter_by(
+                        school_id=sid, id=data.selected_branch_id, active=True
+                    )
+                )
+                require(br is not None, 404, "Branch not found")
+                require_branch_access(db, m, br.id)
+            wp.selected_branch_id = data.selected_branch_id
 
     return {"ok": True}
 
