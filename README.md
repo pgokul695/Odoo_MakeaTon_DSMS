@@ -1,6 +1,6 @@
 # FirstGear · Driving School Management System
 
-Phase 0 provides a multi-school identity and administration foundation. The web client uses Next.js App Router, TypeScript, Tailwind and Lucide. The API uses FastAPI, Pydantic, SQLAlchemy 2, psycopg, Alembic, Argon2id, PyJWT and Resend. A second FastAPI process serves synthetic vehicle data. See [architecture](docs/architecture.md), [database](docs/database.md), [decisions](docs/decisions/README.md), [requirements](docs/requirements.md) and [roadmap](docs/roadmap.md).
+Phase 1 includes the [authentication and visual foundation](docs/authentication.md), school selection and persistent appearance settings. The web client uses Next.js App Router, TypeScript, Tailwind and Lucide. The API uses FastAPI, Pydantic, SQLAlchemy 2, psycopg, Alembic, Argon2id, PyJWT and Resend. A second FastAPI process serves synthetic vehicle data. See [architecture](docs/architecture.md), [database](docs/database.md), [decisions](docs/decisions/README.md), [requirements](docs/requirements.md) and [roadmap](docs/roadmap.md).
 
 ## Initial setup
 
@@ -96,9 +96,9 @@ Owners and admins use School users to invite, adjust roles and toggle membership
 
 ### Email walkthrough
 
-The development provider writes private JSON messages to backend/.outbox. Open the newest matching file locally and copy the complete URL from the text field including its fragment. Never serve, share or commit this directory. Delete development messages when finished.
+For local testing run the launcher with `EMAIL_PROVIDER=development python3 scripts/dev.py` from the root. The development provider writes private JSON messages to backend/.outbox. Open the newest matching file locally and copy the complete URL from the text field including its fragment. Never serve, share or commit this directory. Delete development messages when finished.
 
-1. Sign in as owner, open School users and invite a fresh address. Open the link, enter a name and password and accept. For an existing address, sign in with that account in another tab, return to the invitation and select the signed-in option.
+1. Sign in as owner, open School users and invite a fresh address. Open the link, enter a name and password and accept. For an existing address, review the school and role, then sign in inline or use the matching active session.
 2. Create an account with code firstgear and another fresh address. Open the verification link and confirm. Check for a welcome message. Use Resend verification if needed.
 3. Choose Forgot password for a verified user. Open the reset link, submit a new password and look for the password changed message. Previous sessions should fail on their next request.
 
@@ -118,6 +118,21 @@ npm run lint && npm run typecheck && npm run build
 ```
 
 The backend suite requires a distinct local database ending in _test. It creates tables inside a temporary transaction-scoped schema and rolls back. Alembic runs separately against the configured development database. Browser smoke checks should cover the email walkthrough, mobile navigation, switching schools and signing out.
+
+### Phase 1 upgrade and browser smoke test
+
+For an existing installation keep your environment files. Run `uv sync --locked` and `uv run alembic upgrade head` inside backend, then `npm ci` in frontend. No reseed or database reset is required. Use the account menu to change appearance. Multiple active schools without a valid saved choice trigger a picker inside /dashboard.
+
+Run the optional Chromium check against a **disposable seeded development database** on the default ports. It creates synthetic accounts, memberships, preferences and private messages. Start the native stack with EMAIL_PROVIDER=development. The test checks the local outbox response header before interacting. Use a separate terminal from the repository root.
+
+```sh
+browser_tools=$(mktemp -d)
+npm install --prefix "$browser_tools" playwright
+"$browser_tools/node_modules/.bin/playwright" install chromium
+NODE_PATH="$browser_tools/node_modules" LOCAL_AUTH_SMOKE=1 node scripts/auth-smoke.cjs
+```
+
+Optional SMOKE_IMAGES points to an existing private directory for screenshots. The script checks login, school isolation, invitation activation, registration, verification, reset and old cookie invalidation, theme restoration, invalid link recovery and membership selection. Review mock and API test commands above separately.
 
 ### Troubleshooting
 

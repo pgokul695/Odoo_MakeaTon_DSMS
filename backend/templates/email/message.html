@@ -1,7 +1,10 @@
-<!doctype html><html lang="en"><head><meta name="viewport" content="width=device-width, initial-scale=1"></head>
-<body style="background:#eef3f6;color:#152638;font:16px/1.6 Arial;padding:5%">
-<div style="max-width:520px;margin:auto;background:white;padding:6%;border-top:5px solid #007360">
-<strong>{{ app }}</strong><h1 style="font-size:24px">{{ title }}</h1>
-<p>{{ body }}</p><a href="{{ url }}" style="display:inline-block;background:#007360;color:white;padding:12px 20px;border-radius:8px">{{ label }}</a>
-{% if expires %}<p>This private link expires {{ expires.strftime('%d %b %Y at %H:%M UTC') }}. Please do not forward it.</p>{% endif %}
-</div></body></html>
+<!doctype html>
+<html lang="en"><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>{{ title }}</title></head>
+<body style="background:#eef2f7;color:#0c2a4d;font:16px/1.6 Inter,Arial,sans-serif;margin:0;padding:5%">
+<main style="max-width:500px;margin:auto;background:#ffffff;border:1px solid #cbd6e4;border-radius:16px;padding:6%">
+<strong style="font:600 21px Outfit,Arial,sans-serif;color:#1d56b8">{{ app }}</strong>
+<h1 style="font:600 26px Outfit,Arial,sans-serif">{{ title }}</h1>
+<p>{{ body }}</p>
+<p style="margin:26px 0"><a href="{{ url }}" style="display:inline-block;background:#1d56b8;color:#ffffff;padding:12px 24px;border-radius:32px;font-weight:600;text-decoration:none">{{ label }}</a></p>
+{% if expires %}<p style="color:#4f6280;font-size:14px">This private link expires {{ expires.strftime('%d %b %Y at %H:%M UTC') }}. Please do not forward it. If you didn’t expect this email, ignore it.</p>{% endif %}
+</main></body></html>

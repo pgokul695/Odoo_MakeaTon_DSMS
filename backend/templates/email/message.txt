@@ -4,4 +4,4 @@
 
 {{ label }}
 {{ url }}
-{% if expires %}This private link expires {{ expires }}. Please do not forward it.{% endif %}
+{% if expires %}This private link expires {{ expires }}. Please do not forward it. If you did not expect this email, ignore it.{% endif %}

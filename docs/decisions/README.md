@@ -9,3 +9,6 @@
 | 005 | Resend provides transactional submissions. A private disk outbox and in-memory test provider make credentials optional locally. | Synchronous submission has an eight-second SDK timeout setting. Operators investigate failures and reissue manually. |
 | 006 | A shared schema separates global identity from school roles and explicit relationships. | Scope all queries and enforce same-school keys. School managers cannot disable global accounts. |
 | 007 | An independent synthetic MoRTH API gives the integration a realistic network boundary without access to restricted systems. | Contracts are provisional. Confirm approvals and field mappings before any real integration. |
+| 008 | A non-consuming POST preview validates fragment links and returns the school, intended role and mailbox only to an invitation holder. | Confirmation repeats validation under lock. Invalid or stale links have explicit recovery actions. |
+| 009 | A user preference row stores the theme and last selected school. | Membership keys ensure the school belongs to that user. The server rechecks active status. A preference never grants access. |
+| 010 | Local variable fonts and semantic CSS tokens reproduce the portfolio's typography and color pairs. | Theme initialization precedes hydration. No remote font request is needed on private link pages. |

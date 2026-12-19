@@ -7,3 +7,10 @@
 - Keep passwords hashed with Argon2id. Keep JWTs HTTP-only, check CSRF and origin on writes, rotate single-use tokens under lock. Never include credentials, link fragments or private documents in logs, public variables, fixtures or commits.
 - Append audit events in the business transaction for security and administrative changes. Include a request ID, actor and school when available. Do not rewrite history. Track provider submission separately from delivery. Use bounded timeouts and synthetic test providers.
 - Run both PostgreSQL-backed backend tests and mock tests per README, lint, typecheck, build and smoke-test affected flows. Use a separate local test role and database. Update docs when contracts or setup change.
+
+## Authentication and workspace UI
+
+- All operational frontend data must originate from backend APIs. Every operational action must work against its authoritative implementation. Never bypass backend authorization for frontend convenience.
+- Preserve the visual identity documented in docs/authentication.md. Prefer reusable components and semantic Tailwind tokens. Test light, dark, system and reduced-motion modes. Design mobile and desktop separately where their workflows differ. Prioritize usability and completing real tasks.
+- Derive actions from effective permissions. Keep future command palette actions, dashboard customization and optional extensions in mind without adding dormant infrastructure.
+- Keep authentication links in URL fragments until explicit POST confirmation. Never pass user-supplied return destinations to navigation APIs. Test against a disposable PostgreSQL database and local outbox. Do not introduce unrelated infrastructure without justification and developer approval.

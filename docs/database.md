@@ -19,3 +19,7 @@ School/member composite references prevent mismatched profiles, assignments, gua
 PostgreSQL transaction advisory locks serialize issuance and consumption by recipient. Redemption also locks the token row and checks purpose, expiry, revocation and consumption. Replacing a link invalidates the prior outstanding link. A reset commits password, session version, token invalidation and audit together. Email submission follows commit to keep database locks away from network I/O. A crash can leave email.pending without a final event. Investigate before resending.
 
 Audit is append-only in application code. Database owners retain administrative access. There is no database row-level security policy. Every new school query must enforce scope and every new relationship must have a negative isolation test.
+
+## Phase 1
+
+Revision 73b66f6123e3 adds preferences with a unique user_id, nullable theme constrained to light, dark or system, and nullable school_id. The composite reference to memberships(school_id, user_id) blocks a saved preference for an unrelated membership. An inactive membership can remain referenced for history, but /auth/me excludes it from both the active list and the selected value. The first authenticated preference write creates the row lazily. Future presentation settings can extend this table through migrations. Downgrading to b28105241888 drops only preferences and discards the stored choices.

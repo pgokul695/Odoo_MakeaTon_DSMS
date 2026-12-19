@@ -9,8 +9,17 @@ import {
   MailPlus,
   ChevronDown,
 } from "lucide-react";
-import Brand from "../brand";
-import { api, Account, School, Member, Invite } from "../../lib/api";
+import Brand from "../../brand";
+import {
+  api,
+  Account,
+  School,
+  Member,
+  Invite,
+  session,
+  savePreferences,
+} from "../../../lib/api";
+import ThemeSwitcher, { syncTheme } from "../../theme";
 
 function Directory({ school: s }: { school: School }) {
   const [members, set] = useState<Member[]>(),
@@ -127,7 +136,7 @@ function Directory({ school: s }: { school: School }) {
             <div key={t.id} className="row">
               <div className="flex-1 min-w-44">
                 <strong>{t.name}</strong>
-                <p className="text-sm text-slate-600">{t.email}</p>
+                <p className="text-sm text-muted">{t.email}</p>
               </div>
               <span className="text-sm">{t.roles.join(", ")}</span>
               <span className={t.active ? "badge" : "badge off"}>
@@ -173,23 +182,101 @@ function Directory({ school: s }: { school: School }) {
 export default function Dashboard() {
   const [account, set] = useState<Account>(),
     [error, fail] = useState(""),
-    [index, choose] = useState(0),
+    [selecting, select] = useState(false),
+    [saving, wait] = useState(false),
     [users, manage] = useState(false),
     [open, toggle] = useState(false);
   useEffect(() => {
-    api<Account>("/auth/me")
-      .then(set)
+    let live = true;
+    session()
+      .then(async (data) => {
+        if (!live) return;
+        await syncTheme(data);
+        if (!live) return;
+        select(data.schools.length > 1 && !data.school_id);
+        set(data);
+      })
       .catch((e) => fail(e.message));
+    return () => {
+      live = false;
+    };
   }, []);
-  if (!account) return <p className="p-8">{error || "Loading workspace…"}</p>;
-  const s = account.schools[index],
-    admin = s?.roles.some((r) => ["admin", "owner"].includes(r));
+  async function changeSchool(id: string) {
+    wait(true);
+    fail("");
+    try {
+      await savePreferences({ school_id: id });
+      set(await session());
+      manage(false);
+      select(false);
+    } catch (e) {
+      fail((e as Error).message);
+    } finally {
+      wait(false);
+    }
+  }
+  if (!account)
+    return (
+      <div className="p-8" role="status">
+        {error ? (
+          <>
+            <p role="alert">{error}</p>
+            <button className="action" onClick={() => location.reload()}>
+              Try again
+            </button>
+          </>
+        ) : (
+          "Loading workspace…"
+        )}
+      </div>
+    );
+  const s =
+    account.schools.find((row) => row.id === account.school_id) ??
+    (account.schools.length === 1 ? account.schools[0] : undefined);
+  const admin = s?.permissions.includes("members.manage");
+  if (selecting || (!s && account.schools.length > 1))
+    return (
+      <main className="min-h-dvh grid place-items-center p-4">
+        <section className="auth panel w-full max-w-md grid gap-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <Brand />
+            <ThemeSwitcher authenticated />
+          </div>
+          <h1>Choose a school</h1>
+          <p className="text-muted">Signed in as {account.email}</p>
+          {error && <p role="alert">{error}</p>}
+          {account.schools.map((row) => (
+            <button
+              key={row.id}
+              disabled={saving}
+              className="panel text-left hover:border-primary"
+              onClick={() => changeSchool(row.id)}
+            >
+              <strong>{row.name}</strong>
+              <span className="block text-muted text-sm capitalize">
+                {row.roles.join(", ")}
+              </span>
+            </button>
+          ))}
+          <button
+            className="action"
+            onClick={() =>
+              api("/auth/logout", {})
+                .then(() => location.replace("/login"))
+                .catch((e) => fail(e.message))
+            }
+          >
+            Sign out
+          </button>
+        </section>
+      </main>
+    );
   return (
-    <div className="min-h-dvh bg-slate-50 md:flex">
+    <div className="min-h-dvh bg-background md:flex">
       <aside
         className={
           (open ? "block" : "hidden") +
-          " md:block bg-[#103930] text-white p-6 md:w-64 shrink-0"
+          " md:block bg-surface border-r border-border p-6 md:w-64 shrink-0"
         }
       >
         <Brand />
@@ -205,7 +292,7 @@ export default function Dashboard() {
                 key={i}
                 className={
                   "flex gap-3 rounded-lg p-3 " +
-                  (users === !!i ? "bg-white/15" : "")
+                  (users === !!i ? "bg-primary/10 text-primary" : "")
                 }
                 onClick={() => {
                   manage(!!i);
@@ -220,40 +307,46 @@ export default function Dashboard() {
         </nav>
       </aside>
       <div className="flex-1 min-w-0">
-        <header className="bg-white border-b border-slate-200 flex items-center justify-between gap-3 p-4 md:px-10">
+        <header className="bg-surface border-b border-border flex items-center justify-between gap-3 p-4 md:px-10">
           <button
             aria-label="Navigation"
-            className="md:hidden"
+            className="md:hidden grid place-items-center size-11 shrink-0"
+            aria-expanded={open}
             onClick={() => toggle(!open)}
           >
             {open ? <X /> : <Menu />}
           </button>
-          {s && (
-            <select
-              className="min-w-0"
-              aria-label="School"
-              value={index}
-              onChange={(e) => {
-                choose(+e.target.value);
-                manage(false);
-              }}
-            >
-              {account.schools.map((school, i) => (
-                <option key={school.id} value={i}>
-                  {school.name}
-                </option>
-              ))}
-            </select>
-          )}
+          {s &&
+            (account.schools.length === 1 ? (
+              <span className="min-w-0 font-semibold text-sm">{s.name}</span>
+            ) : (
+              <select
+                className="min-w-0"
+                aria-label="School"
+                value={s.id}
+                disabled={saving}
+                onChange={(e) => changeSchool(e.target.value)}
+              >
+                {account.schools.map((school) => (
+                  <option key={school.id} value={school.id}>
+                    {school.name}
+                  </option>
+                ))}
+              </select>
+            ))}
           <details className="relative shrink-0">
-            <summary className="cursor-pointer flex items-center gap-2">
+            <summary
+              aria-label="Account menu"
+              className="cursor-pointer flex items-center gap-2 min-h-11"
+            >
               <span className="badge">
                 {account.name.slice(0, 2).toUpperCase()}
               </span>
               <ChevronDown size={16} />
             </summary>
             <div className="panel absolute w-64 right-0 shadow-lg z-10">
-              <p>{account.email}</p>
+              <p className="mb-4">{account.email}</p>
+              <ThemeSwitcher authenticated />
               <button
                 className="action flex gap-2 mt-4"
                 onClick={() =>
@@ -276,7 +369,7 @@ export default function Dashboard() {
             <Directory key={s.id} school={s} />
           ) : (
             <>
-              <p className="text-sm text-slate-600 mb-2">{s.name} / Overview</p>
+              <p className="text-sm text-muted mb-2">{s.name} / Overview</p>
               <h2>Hello, {account.name}</h2>
               <section className="panel mt-8">
                 <h3>School access</h3>

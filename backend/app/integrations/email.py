@@ -5,6 +5,7 @@ from typing import Protocol
 from uuid import uuid4
 
 import resend
+from sqlalchemy.orm import Session
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
 from app.core.config import settings as cfg
@@ -17,7 +18,7 @@ templates = Environment(
 copy = {
     "invite": (
         "Join your school",
-        "You have been invited to join {school}. Sign in first if you already have an account.",
+        "Join {school} as {role}. Review the invitation before accepting.",
         "Accept invitation",
         "invite",
     ),
@@ -90,13 +91,13 @@ provider: Provider = {
 }[cfg.email_provider]()
 
 
-def submit(db, target, kind, email, raw=None, school=""):
+def submit(db, target, kind, email, raw=None, school="", *, tasks=None):
     title, body, label, page = copy[kind]
     url = f"{cfg.frontend_url}/{page}" + ("#" + raw if raw else "")
     values = dict(
         app=cfg.app_name,
         title=title,
-        body=body.format(school=school),
+        body=body.format(school=school, role=getattr(target, "role", None)),
         label=label,
         url=url,
         expires=target.expires if raw else None,
@@ -110,6 +111,21 @@ def submit(db, target, kind, email, raw=None, school=""):
     sid = getattr(target, "school_id", None)
     audit(db, "email.pending", target, school=sid, kind=kind)
     db.commit()
+    if tasks is not None:
+        # Avoid exposing provider latency through public account recovery responses.
+        tasks.add_task(
+            deliver_after_response, db.get_bind(), target, kind, sid, message
+        )
+        return
+    return deliver(db, target, kind, sid, message)
+
+
+def deliver_after_response(bind, target, kind, sid, message):
+    with Session(bind, join_transaction_mode="create_savepoint") as session:
+        deliver(session, target, kind, sid, message)
+
+
+def deliver(db, target, kind, sid, message):
     try:
         key = provider.send(message)
     except Exception:

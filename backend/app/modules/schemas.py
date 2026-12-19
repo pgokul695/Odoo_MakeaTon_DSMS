@@ -48,3 +48,12 @@ class Accept(Link):
 class Invitation(Email):
     school_id: UUID
     role: Literal["student", "parent", "instructor", "office", "admin"]
+
+
+class Preview(Link):
+    kind: Literal["invite", "verify", "reset"]
+
+
+class Preferences(Input):
+    theme: Literal["system", "light", "dark"] | None = None
+    school_id: UUID | None = None

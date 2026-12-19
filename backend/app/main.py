@@ -2,7 +2,7 @@ from collections import deque
 from time import monotonic
 from uuid import uuid4
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -18,7 +18,9 @@ for router in [auth.router, schools.router]:
 
 
 @app.get("/health")
-def health():
+def health(response: Response):
+    if settings.app_env == "development" and settings.email_provider == "development":
+        response.headers["X-Local-Outbox"] = "enabled"
     return {"status": "ok"}
 
 
@@ -57,7 +59,9 @@ async def protect(request: Request, call_next):
             attempts.popleft()
         if sum(host == ip for _, host in attempts) >= 40:
             return JSONResponse(
-                {"detail": "Too many requests. Retry in a minute."}, 429
+                {"detail": "Too many requests. Wait a minute and try again."},
+                429,
+                headers={"Retry-After": "60"},
             )
         attempts.append((now, ip))
     response = await call_next(request)

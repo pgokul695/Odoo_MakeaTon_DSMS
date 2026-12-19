@@ -113,3 +113,25 @@ flowchart LR
   Notifications --> Resend
   Notifications -. future .-> Channels[Other channels]
 ```
+
+## Phase 1 routing and appearance
+
+The [authentication guide](authentication.md) records the visual tokens, link handling and browser state policy. The protected dashboard renders its chooser inline, with the same session request used for authorization-aware navigation.
+
+```mermaid
+flowchart TD
+  SignIn -->|Correct password, pending| Verify[Verification pending]
+  SignIn -->|Valid session| Me[GET /auth/me]
+  Me --> Theme[Apply saved theme or initialize from browser]
+  Theme --> Count{Active schools}
+  Count -->|None| Empty[Contact school or sign out]
+  Count -->|One| Dashboard
+  Count -->|Several| Prior{Valid saved membership}
+  Prior -->|Yes| Dashboard
+  Prior -->|No| Select[Choose school]
+  Select --> Check[PATCH /auth/preferences]
+  Check -->|Active membership| Dashboard
+  Check -->|Denied| Select
+```
+
+The server returns per-school permissions and invitation grants. Dashboard navigation consumes members.manage. Later extension capabilities can add permission strings without a frontend role switch. Each domain operation still validates its own membership, authority and relationships.

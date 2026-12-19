@@ -4,7 +4,7 @@ FirstGear should take a learner from first contact through enrollment, training,
 
 ## Implemented foundation
 
-[Architecture](architecture.md) describes authentication, scoped access, email and current role checks. Phase 0 includes verified email/password sign-in, invitations, resets, school registration policy, global suspension, membership and role management, explicit revocable guardian links, profile records, a responsive shell and audited security events. The [schema](database.md) supports multiple roles and multiple linked learners. A separate synthetic vehicle fixture exercises the integration boundary. All other business requirements below are planned.
+[Architecture](architecture.md) describes authentication, scoped access, email and current role checks. Phase 0 includes verified email/password sign-in, invitations, resets, school registration policy, global suspension, membership and role management, explicit revocable guardian links, profile records, a responsive shell and audited security events. Phase 1 adds [theme preferences, verified link previews and active school selection](authentication.md). The [schema](database.md) supports multiple roles and multiple linked learners. A separate synthetic vehicle fixture exercises the integration boundary. All other business requirements below are planned.
 
 ## Access and work queues
 

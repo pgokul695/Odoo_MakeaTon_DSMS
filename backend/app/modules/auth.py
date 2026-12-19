@@ -1,6 +1,6 @@
 from uuid import UUID
 
-from fastapi import APIRouter, Request, Response
+from fastapi import APIRouter, BackgroundTasks, Request, Response, HTTPException
 from sqlalchemy import select, update
 
 from app.core.permissions import Actor, can_grant, join, member, roles
@@ -8,6 +8,7 @@ from app.core.security import (
     audit,
     current,
     hasher,
+    inspect_link,
     lock,
     login_cookie,
     matches,
@@ -16,14 +17,26 @@ from app.core.security import (
     require,
     rotate,
 )
-from app.db.models import Membership, School, Token, User
+from app.db.models import Membership, School, Token, User, Preference
 from app.db.session import DB
 from app.integrations.email import submit
-from app.modules.schemas import Accept, Email, Invitation, Link, Login, Register, Reset
+from app.modules.schemas import (
+    Accept,
+    Email,
+    Invitation,
+    Link,
+    Login,
+    Register,
+    Reset,
+    Preview,
+    Preferences,
+)
 
 router = APIRouter(prefix="/auth")
+COOLDOWN = 60
 generic = {
-    "message": "If eligible, check your inbox. If nothing arrives, retry later or contact support."
+    "retry_after": COOLDOWN,
+    "message": "If eligible, check your inbox. If nothing arrives, retry later or contact support.",
 }
 
 
@@ -44,38 +57,57 @@ def create(db, email, name, password, verified=False, phone=None):
     return user
 
 
-def issue(db, u, kind):
+def issue(db, u, kind, tasks):
     prior = select(Token).filter_by(
         user_id=u.id, kind=kind, revoked=False, consumed=None
     )
     last = db.scalar(prior.order_by(Token.created.desc()))
-    if last and (now() - last.created).total_seconds() < 60:
+    if last and (now() - last.created).total_seconds() < COOLDOWN:
         return
     db.execute(update(Token).where(prior.whereclause).values(revoked=True))
     t = Token(user_id=u.id, kind=kind, email=u.email)
     raw = rotate(t)
     db.add(t)
     db.flush()
-    submit(db, t, kind, u.email, raw)
+    submit(db, t, kind, u.email, raw, tasks=tasks)
 
 
 @router.post("/register", status_code=202)
-def register(data: Register, db: DB):
+def register(tasks: BackgroundTasks, data: Register, db: DB):
     s = db.scalar(select(School).filter_by(slug=data.school, registration=True))
     require(s, 403, "Registration unavailable for this school")
     lock(db, data.email)
-    if not identity(db, data.email):
+    existing = identity(db, data.email)
+    if not existing:
         u = create(db, data.email, data.name, data.password, phone=data.phone)
         join(db, s.id, u, data.role, u)
-        issue(db, u, "verify")
+        issue(db, u, "verify", tasks)
+    else:
+        # Keep the Argon2 cost comparable for a duplicate registration.
+        hasher.hash(data.password)
     return generic
 
 
 @router.post("/login")
 def login(data: Login, response: Response, db: DB):
     u = identity(db, data.email)
-    require(matches(u, data.password) and u.active, 401, "Invalid credentials")
-    require(u.verified, 403, "Verify your email before signing in")
+    if not matches(u, data.password):
+        if u:
+            audit(db, "login.failed", u)
+            db.commit()
+        raise HTTPException(401, "Email or password is incorrect.")
+    if not u.active or not u.verified:
+        audit(db, "login.blocked", u, u)
+        db.commit()
+        if not u.active:
+            raise HTTPException(401, "Account disabled. Contact your school.")
+        raise HTTPException(
+            403,
+            {
+                "code": "verification_required",
+                "message": "Verify your email before signing in.",
+            },
+        )
     u.last_login = now()
     audit(db, "login", u, u)
     login_cookie(response, u)
@@ -95,7 +127,16 @@ def me(db: DB, actor: Actor):
         .join(School)
         .filter(Membership.user_id == actor.id, Membership.active)
     )
+    pref = db.scalar(select(Preference).filter_by(user_id=actor.id))
+    rows = rows.all()
+    selected = (
+        pref.school_id
+        if pref and any(s.id == pref.school_id for m, s in rows)
+        else None
+    )
     return dict(
+        theme=pref.theme if pref else None,
+        school_id=selected,
         name=actor.name,
         email=actor.email,
         schools=[
@@ -106,6 +147,9 @@ def me(db: DB, actor: Actor):
                 member=m.id,
                 roles=roles(db, m),
                 grants=can_grant(db, m),
+                permissions=["members.manage"]
+                if roles(db, m) & {"owner", "admin"}
+                else [],
             )
             for m, s in rows
         ],
@@ -113,11 +157,11 @@ def me(db: DB, actor: Actor):
 
 
 @router.post("/resend-verification", status_code=202)
-def resend(data: Email, db: DB):
+def resend(tasks: BackgroundTasks, data: Email, db: DB):
     lock(db, data.email)
     u = identity(db, data.email)
     if u and u.active and not u.verified:
-        issue(db, u, "verify")
+        issue(db, u, "verify", tasks)
     return generic
 
 
@@ -133,16 +177,16 @@ def verify(data: Link, db: DB):
 
 
 @router.post("/forgot-password", status_code=202)
-def forgot(data: Email, db: DB):
+def forgot(tasks: BackgroundTasks, data: Email, db: DB):
     lock(db, data.email)
     u = identity(db, data.email)
     if u and u.active and u.verified:
-        issue(db, u, "reset")
+        issue(db, u, "reset", tasks)
     return generic
 
 
 @router.post("/reset-password")
-def reset(data: Reset, db: DB):
+def reset(data: Reset, db: DB, response: Response):
     t = redeem(db, "reset", data.token)
     u = db.get(User, t.user_id)
     require(u.active and u.verified)
@@ -154,6 +198,7 @@ def reset(data: Reset, db: DB):
         .values(revoked=True)
     )
     audit(db, "password.reset", u, u)
+    response.delete_cookie("session")
     submit(db, u, "changed", u.email)
     return {"ok": True}
 
@@ -183,7 +228,7 @@ def send_invite(db, t, actor):
     ).all()
     for old in prior:
         require(
-            (now() - old.created).total_seconds() >= 60,
+            (now() - old.created).total_seconds() >= COOLDOWN,
             429,
             "Wait one minute before resending",
         )
@@ -259,4 +304,56 @@ def revoke(tid: UUID, school_id: UUID, db: DB, actor: Actor):
     require(m.id == t.inviter or roles(db, m) & {"owner", "admin"})
     t.revoked = True
     audit(db, "invitation.revoked", t, actor, school_id)
+    return {"ok": True}
+
+
+@router.post("/links/preview")
+def preview(data: Preview, db: DB, request: Request):
+    t = inspect_link(db, data.kind, data.token)
+    if t.kind != "invite":
+        return {"valid": True}
+    m = member(db, t.school_id, t.inviter)
+    require(
+        m.active and db.get(User, m.user_id).active and t.role in can_grant(db, m),
+        403,
+        "Invitation unavailable. Ask the school for another invitation.",
+    )
+    u = identity(db, t.email)
+    signed_in = False
+    if u:
+        require(u.active, 403, "Account disabled. Contact your school.")
+        try:
+            signed_in = current(request, db).id == u.id
+        except HTTPException:
+            pass
+    return dict(
+        school=db.get(School, t.school_id).name,
+        role=t.role,
+        email=t.email,
+        existing=bool(u),
+        signed_in=signed_in,
+        needs_verification=bool(u and not u.verified),
+    )
+
+
+@router.patch("/preferences")
+def preferences(data: Preferences, db: DB, actor: Actor):
+    require(data.theme or data.school_id, 422, "Choose a theme or school.")
+    lock(db, str(actor.id))
+    pref = db.scalar(select(Preference).filter_by(user_id=actor.id))
+    if not pref:
+        pref = Preference(user_id=actor.id)
+        db.add(pref)
+    if data.theme:
+        pref.theme = data.theme
+    if data.school_id:
+        membership = db.scalar(
+            select(Membership)
+            .filter_by(user_id=actor.id, school_id=data.school_id, active=True)
+            .with_for_update()
+        )
+        require(membership, 403, "School unavailable. Choose an active membership.")
+        if pref.school_id != data.school_id:
+            pref.school_id = data.school_id
+            audit(db, "school.selected", membership, actor, data.school_id)
     return {"ok": True}

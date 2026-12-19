@@ -2,11 +2,19 @@ export type School = {
   id: string;
   name: string;
   roles: string[];
+  permissions: string[];
   grants: string[];
   timezone: string;
   member: string;
 };
-export type Account = { name: string; email: string; schools: School[] };
+export type Theme = "light" | "dark" | "system";
+export type Account = {
+  theme: Theme | null;
+  school_id: string | null;
+  name: string;
+  email: string;
+  schools: School[];
+};
 export type Member = {
   id: string;
   name: string;
@@ -21,6 +29,15 @@ export type Invite = {
   role: string;
   expires: string;
 };
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    public status: number,
+    public code?: string,
+  ) {
+    super(message);
+  }
+}
 export async function api<T = unknown>(
   path: string,
   data?: object,
@@ -32,20 +49,50 @@ export async function api<T = unknown>(
       method,
       credentials: "include",
       cache: "no-store",
+      signal: AbortSignal.timeout(20000),
       headers: data
         ? { "Content-Type": "application/json", "X-CSRF": "1" }
         : {},
       body: JSON.stringify(data),
     },
-  );
-  const result = await response.json();
-  if (!response.ok) {
-    if (response.status === 401 && location.pathname === "/dashboard")
-      location.replace("/login");
-    throw new Error(
-      result.detail +
-        (result.fields?.length ? " — " + result.fields.join(", ") : ""),
+  ).catch(() => {
+    throw new ApiError(
+      "Cannot reach FirstGear. Check your connection and try again.",
+      0,
     );
+  });
+  const result = await response.json().catch(() => null);
+  if (!response.ok || !result) {
+    const status = response.status;
+    if (
+      status === 401 &&
+      ["/dashboard", "/select-school"].includes(location.pathname)
+    )
+      location.replace("/login?expired=1");
+    const detail = result?.detail;
+    const fields = result?.fields?.join(", ");
+    const message =
+      status === 429
+        ? "Too many attempts. Wait a minute before trying again."
+        : status >= 500 && status !== 502
+          ? "FirstGear is temporarily unavailable. Try again shortly."
+          : fields
+            ? "Check these fields: " + fields
+            : typeof detail === "string"
+              ? detail
+              : detail?.message || "Request unsuccessful. Please try again.";
+    throw new ApiError(message, status, detail?.code);
   }
   return result;
+}
+export function savePreferences(values: { theme?: Theme; school_id?: string }) {
+  return api("/auth/preferences", values, "PATCH");
+}
+let pending: Promise<Account> | undefined;
+export function session() {
+  if (!pending)
+    pending = api<Account>("/auth/me").finally(() => {
+      pending = undefined;
+    });
+  return pending;
 }

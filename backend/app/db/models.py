@@ -145,3 +145,16 @@ class Audit(Base):
     target_id: Mapped[UUID]
     request_id: Mapped[UUID | None]
     details: Mapped[dict] = col(JSON, default=dict)
+
+
+class Preference(Base):
+    __tablename__ = "preferences"
+    user_id: Mapped[UUID] = col(ForeignKey("users.id"), unique=True)
+    theme: Mapped[str | None]
+    school_id: Mapped[UUID | None]
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["school_id", "user_id"], ["memberships.school_id", "memberships.user_id"]
+        ),
+        CheckConstraint("theme in ('light','dark','system')"),
+    )

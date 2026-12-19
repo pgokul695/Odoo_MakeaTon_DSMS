@@ -107,16 +107,20 @@ def rotate(token):
     return raw
 
 
-def redeem(db, kind, raw):
+def inspect_link(db, kind, raw, *, consume=False):
     query = select(Token).filter_by(kind=kind, digest=sha256(raw.encode()).hexdigest())
     email = db.scalar(query.with_only_columns(Token.email))
-    if email:
+    if consume and email:
         lock(db, email)
-    token = db.scalar(query.with_for_update())
-    require(
-        token and not token.revoked and not token.consumed and token.expires > now(),
-        400,
-        "Invalid, expired or already used link",
-    )
-    token.consumed = now()
+    token = db.scalar(query.with_for_update() if consume else query)
+    require(token, 400, "This link is invalid.")
+    require(not token.consumed, 400, "This link has already been used.")
+    require(not token.revoked, 400, "This link was revoked or replaced.")
+    require(token.expires > now(), 400, "This link has expired.")
+    if consume:
+        token.consumed = now()
     return token
+
+
+def redeem(db, kind, raw):
+    return inspect_link(db, kind, raw, consume=True)

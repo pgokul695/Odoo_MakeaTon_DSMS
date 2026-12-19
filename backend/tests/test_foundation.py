@@ -343,3 +343,89 @@ def test_resend_adapter(monkeypatch):
         )
         == "fake-id"
     )
+
+
+def test_preferences(client, db):
+    from app.db.models import Membership
+
+    home = login(client)
+    other = login(client, "arya", "hilltop")
+    login(client)
+    path = auth + "preferences"
+    assert client.patch(path, json={"school_id": other["id"]}).status_code == 403
+    assert client.patch(path, json={"theme": "custom"}).status_code == 422
+    assert client.patch(
+        path, json={"school_id": home["id"], "theme": "dark"}
+    ).is_success
+    account = client.get(auth + "me").json()
+    assert account["theme"] == "dark" and account["school_id"] == home["id"]
+    assert "members.manage" in account["schools"][0]["permissions"]
+    assert db.scalar(select(Audit).filter_by(event="school.selected"))
+    db.scalar(
+        select(Membership).filter_by(school_id=home["id"], id=home["member"])
+    ).active = False
+    db.commit()
+    assert client.get(auth + "me").json()["school_id"] is None
+    assert client.patch(path, json={"school_id": home["id"]}).status_code == 403
+
+
+def test_preview(client):
+    tid, sid, raw = invite(client)
+
+    def check():
+        return post(client, "links/preview", kind="invite", token=raw)
+
+    assert check().json()["school"] == "FirstGear Driving School"
+    assert check().json()["email"] == new
+    assert post(client, "links/preview", kind="verify", token=raw).status_code == 400
+    post(client, f"invitations/{tid}/revoke?school_id={sid}")
+    assert "revoked" in check().json()["detail"]
+
+
+def test_session_expired_and_csrf(client):
+    import jwt
+    from app.core.config import settings
+
+    login(client)
+    key = settings.jwt_secret_key.get_secret_value()
+    claims = jwt.decode(client.cookies["session"], key, algorithms=["HS256"])
+    claims["exp"] = now() - timedelta(seconds=1)
+    client.cookies.clear()
+    client.cookies.set("session", jwt.encode(claims, key, algorithm="HS256"))
+    assert client.get(auth + "me").status_code == 401
+    assert (
+        client.post(
+            auth + "login",
+            headers={"X-CSRF": ""},
+            json={"email": email, "password": pwd},
+        ).status_code
+        == 403
+    )
+
+
+def test_trusted_urls_and_validation(client, db):
+    from app.core.config import settings
+
+    res = post(
+        client, "login", email=email, password=pwd, return_url="https://invalid.example"
+    )
+    assert res.status_code == 422 and pwd not in res.text
+    raw = register(client)
+    message = provider.messages[-1]
+    for part in ("text", "html"):
+        assert settings.frontend_url + "/verify-email#" + raw in message[part]
+        assert pwd not in message[part]
+    assert post(client, "links/preview", kind="verify", token=raw).is_success
+    assert post(client, "verify-email", token=raw).is_success
+    assert (
+        "used"
+        in post(client, "links/preview", kind="verify", token=raw).json()["detail"]
+    )
+    assert all(raw not in str(a.details) for a in db.scalars(select(Audit)))
+
+
+def test_throttle(client):
+    for _ in range(40):
+        post(client, "logout")
+    res = post(client, "login", email=email, password=pwd)
+    assert res.status_code == 429 and res.headers["retry-after"] == "60"
