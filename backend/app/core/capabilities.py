@@ -23,6 +23,8 @@ CORE_CAPABILITIES: tuple[str, ...] = (
     "core.enrollments",
     "core.documents",
     "core.transport",
+    "core.availability",
+    "core.fleet",
 )
 
 ROLE_PERMISSIONS: dict[str, set[str]] = {
@@ -46,6 +48,13 @@ ROLE_PERMISSIONS: dict[str, set[str]] = {
         "referrals.manage",
         "courses.read",
         "courses.manage",
+        "availability.read",
+        "availability.manage",
+        "fleet.read",
+        "fleet.manage",
+        "fleet.incidents.report",
+        "fleet.expenses.manage",
+        "fleet.restrictions.resolve",
         "enrollments.read",
         "enrollments.write",
         "enrollments.approve",
@@ -82,6 +91,13 @@ ROLE_PERMISSIONS: dict[str, set[str]] = {
         "referrals.manage",
         "courses.read",
         "courses.manage",
+        "availability.read",
+        "availability.manage",
+        "fleet.read",
+        "fleet.manage",
+        "fleet.incidents.report",
+        "fleet.expenses.manage",
+        "fleet.restrictions.resolve",
         "enrollments.read",
         "enrollments.write",
         "enrollments.approve",
@@ -112,6 +128,14 @@ ROLE_PERMISSIONS: dict[str, set[str]] = {
         "referrals.read",
         "referrals.create",
         "courses.read",
+        "courses.manage",
+        "availability.read",
+        "availability.manage",
+        "fleet.read",
+        "fleet.manage",
+        "fleet.incidents.report",
+        "fleet.expenses.manage",
+        "fleet.restrictions.resolve",
         "enrollments.read",
         "enrollments.write",
         "enrollments.approve",
@@ -137,6 +161,10 @@ ROLE_PERMISSIONS: dict[str, set[str]] = {
         "referrals.read",
         "referrals.create",
         "courses.read",
+        "availability.read",
+        "fleet.read",
+        "fleet.incidents.report",
+        "fleet.expenses.manage",
         "enrollments.read",
         "preferences.manage",
         "notifications.read",
@@ -171,6 +199,36 @@ ROLE_PERMISSIONS: dict[str, set[str]] = {
         "preferences.manage",
         "notifications.read",
         "search.query",
+    },
+    "mechanic": {
+        "overview.read",
+        "preferences.manage",
+        "notifications.read",
+        "search.query",
+        "fleet.read",
+        "fleet.incidents.report",
+        "garage.read",
+        "garage.work_orders.update",
+        "garage.work_orders.complete",
+        "garage.inventory.read",
+        "garage.inventory.manage",
+    },
+    "garage_manager": {
+        "overview.read",
+        "preferences.manage",
+        "notifications.read",
+        "search.query",
+        "fleet.read",
+        "fleet.incidents.report",
+        "fleet.restrictions.resolve",
+        "garage.read",
+        "garage.work_orders.create",
+        "garage.work_orders.assign",
+        "garage.work_orders.update",
+        "garage.work_orders.complete",
+        "garage.inspections.manage",
+        "garage.inventory.read",
+        "garage.inventory.manage",
     },
 }
 
@@ -209,8 +267,11 @@ def effective_permissions(db: Session, m: Membership) -> list[str]:
     for role in member_roles:
         perms.update(ROLE_PERMISSIONS.get(role, set()))
     include_test = settings.app_env == "test"
+    enabled_exts = enabled_school_extensions(db, m.school_id)
+    if "garage" not in enabled_exts:
+        perms = {p for p in perms if not p.startswith("garage.")}
     if member_roles & {"owner", "admin"}:
-        for ext_id in enabled_school_extensions(db, m.school_id):
+        for ext_id in enabled_exts:
             ext = get_extension(ext_id, include_test_only=include_test)
             if ext:
                 perms.update(ext.permissions)

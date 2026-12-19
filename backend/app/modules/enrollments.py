@@ -10,11 +10,14 @@ from app.core.permissions import Actor, Member, learner, member, roles
 from app.core.security import audit, lock, now, require
 from app.db.models import (
     Course,
+    CourseActivityRequirement,
     Enquiry,
     EnquiryStatusHistory,
     Enrollment,
     EnrollmentAgreement,
+    EnrollmentEntitlement,
     EnrollmentStatusHistory,
+    EntitlementAdjustment,
     Guardian,
     Instructor,
     Learner,
@@ -52,11 +55,55 @@ def _course_snapshot(c: Course) -> dict:
         "vehicle_category": c.vehicle_category,
         "pricing_model": c.pricing_model,
         "base_price_paise": c.base_price_paise,
+        "extra_lesson_price_paise": c.extra_lesson_price_paise,
+        "cancellation_hours": c.cancellation_hours,
         "practical_lesson_count": c.practical_lesson_count,
         "lesson_duration_minutes": c.lesson_duration_minutes,
         "additional_sessions": c.additional_sessions or {},
         "included_services": c.included_services or [],
     }
+
+
+def initialize_entitlements(db: DB, e: Enrollment) -> None:
+    existing = db.scalars(
+        select(EnrollmentEntitlement).filter_by(
+            school_id=e.school_id, enrollment_id=e.id
+        )
+    ).all()
+    if existing:
+        return
+    reqs = db.scalars(
+        select(CourseActivityRequirement).filter_by(
+            school_id=e.school_id, course_id=e.course_id
+        )
+    ).all()
+    if reqs:
+        for req in reqs:
+            if req.consumes_entitlement:
+                db.add(
+                    EnrollmentEntitlement(
+                        school_id=e.school_id,
+                        enrollment_id=e.id,
+                        activity_type=req.activity_type,
+                        purchased_count=req.session_count,
+                    )
+                )
+    else:
+        snap = e.course_snapshot or {}
+        count = int(snap.get("practical_lesson_count") or 1)
+        act = (
+            "practical_riding"
+            if snap.get("vehicle_category") == "two_wheeler"
+            else "practical_driving"
+        )
+        db.add(
+            EnrollmentEntitlement(
+                school_id=e.school_id,
+                enrollment_id=e.id,
+                activity_type=act,
+                purchased_count=count,
+            )
+        )
 
 
 def _get_scoped_enrollment(db: DB, m: Member, enrollment_id: UUID) -> Enrollment:
@@ -395,6 +442,7 @@ def update_enrollment(
             )
             e.approved_by_member_id = m.id
             e.approved_at = now()
+            initialize_entitlements(db, e)
 
         old_status = e.status
         e.status = data.status
@@ -492,3 +540,96 @@ def accept_agreement(
         )
     audit(db, "enrollment.agreement_accepted", e, actor, m.school_id)
     return {"id": str(agr.id), "status": e.status}
+
+
+@router.get("/{enrollment_id}/entitlements")
+def get_entitlements(enrollment_id: UUID, db: DB, m: Member):
+    e = _get_scoped_enrollment(db, m, enrollment_id)
+    rows = db.scalars(
+        select(EnrollmentEntitlement).filter_by(
+            school_id=m.school_id, enrollment_id=e.id
+        )
+    ).all()
+    items = []
+    for row in rows:
+        adjs = db.scalars(
+            select(EntitlementAdjustment)
+            .filter_by(school_id=m.school_id, entitlement_id=row.id)
+            .order_by(EntitlementAdjustment.created.desc())
+        ).all()
+        remaining = row.purchased_count + row.adjusted_count - row.consumed_count
+        items.append(
+            {
+                "id": str(row.id),
+                "activity_type": row.activity_type,
+                "purchased_count": row.purchased_count,
+                "consumed_count": row.consumed_count,
+                "adjusted_count": row.adjusted_count,
+                "remaining_balance": remaining,
+                "adjustments": [
+                    {
+                        "id": str(a.id),
+                        "delta": a.delta,
+                        "reason": a.reason,
+                        "created": a.created,
+                    }
+                    for a in adjs
+                ],
+            }
+        )
+    return {"items": items}
+
+
+class EntitlementAdjustInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    activity_type: str = Field(min_length=2, max_length=40)
+    delta: int = Field(ge=-100, le=100)
+    reason: str = Field(min_length=2, max_length=200)
+
+
+@router.post("/{enrollment_id}/entitlements/adjust")
+def adjust_entitlement(
+    enrollment_id: UUID,
+    data: EntitlementAdjustInput,
+    db: DB,
+    m: Member,
+    actor: Actor,
+):
+    require(
+        roles(db, m) & {"owner", "admin", "office"},
+        403,
+        "Only staff can adjust entitlements",
+    )
+    e = _get_scoped_enrollment(db, m, enrollment_id)
+    ent = db.scalar(
+        select(EnrollmentEntitlement)
+        .filter_by(
+            school_id=m.school_id,
+            enrollment_id=e.id,
+            activity_type=data.activity_type,
+        )
+        .with_for_update()
+    )
+    require(ent is not None, 404, "Entitlement not found for this activity type")
+    new_balance = ent.purchased_count + ent.adjusted_count + data.delta - ent.consumed_count
+    require(new_balance >= 0, 422, "Resulting lesson balance cannot be negative")
+    ent.adjusted_count += data.delta
+    db.add(
+        EntitlementAdjustment(
+            school_id=m.school_id,
+            entitlement_id=ent.id,
+            delta=data.delta,
+            reason=data.reason.strip(),
+            actor_member_id=m.id,
+        )
+    )
+    audit(
+        db,
+        "enrollment.entitlement_adjusted",
+        e,
+        actor,
+        m.school_id,
+        activity_type=data.activity_type,
+        delta=data.delta,
+    )
+    return {"ok": True, "remaining_balance": new_balance}

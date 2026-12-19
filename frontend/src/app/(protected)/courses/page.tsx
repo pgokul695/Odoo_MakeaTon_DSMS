@@ -13,9 +13,17 @@ type Course = {
   vehicle_category: "two_wheeler" | "car" | "refresher" | "other";
   pricing_model: "package" | "per_lesson";
   base_price_paise: number;
+  extra_lesson_price_paise?: number;
+  cancellation_hours?: number;
   practical_lesson_count: number;
   lesson_duration_minutes: number;
   included_services: string[];
+  activity_requirements?: Array<{
+    id: string;
+    activity_type: string;
+    session_count: number;
+    duration_minutes: number;
+  }>;
   active: boolean;
   version: number;
 };
@@ -183,6 +191,16 @@ export default function CoursesPage() {
                   <span className="badge">
                     {c.practical_lesson_count} × {c.lesson_duration_minutes}m
                   </span>
+                  {c.cancellation_hours !== undefined && (
+                    <span className="badge off">
+                      Cancel {c.cancellation_hours}h prior
+                    </span>
+                  )}
+                  {c.extra_lesson_price_paise !== undefined && (
+                    <span className="badge off">
+                      Extra {formatInr(c.extra_lesson_price_paise)}
+                    </span>
+                  )}
                   {c.included_services.map((svc) => (
                     <span key={svc} className="badge off">
                       {svc}

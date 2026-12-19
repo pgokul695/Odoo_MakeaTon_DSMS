@@ -3,6 +3,8 @@ import {
   Blocks,
   BookOpen,
   Briefcase,
+  CalendarClock,
+  CarFront,
   ClipboardCheck,
   FileSearch,
   GraduationCap,
@@ -15,6 +17,7 @@ import {
   ShieldCheck,
   SunMoon,
   Users,
+  Wrench,
 } from "lucide-react";
 import type { ActionIconId } from "../../lib/registry";
 
@@ -40,6 +43,12 @@ export function RegistryIcon({
       return <ClipboardCheck size={size} aria-hidden />;
     case "courses":
       return <BookOpen size={size} aria-hidden />;
+    case "availability":
+      return <CalendarClock size={size} aria-hidden />;
+    case "fleet":
+      return <CarFront size={size} aria-hidden />;
+    case "garage":
+      return <Wrench size={size} aria-hidden />;
     case "referrals":
       return <Share2 size={size} aria-hidden />;
     case "documents":

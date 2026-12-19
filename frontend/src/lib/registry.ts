@@ -8,6 +8,9 @@ export type ActionIconId =
   | "enquiries"
   | "enrollments"
   | "courses"
+  | "availability"
+  | "fleet"
+  | "garage"
   | "referrals"
   | "documents"
   | "transport"
@@ -111,6 +114,44 @@ export const ACTION_REGISTRY: RegistryEntry[] = [
     requiredPermissions: ["courses.read"],
     requiredCapabilities: ["core.courses"],
     contexts: ["sidebar", "quick_link", "command_palette"],
+  },
+  {
+    id: "availability",
+    label: "Availability",
+    description: "Instructor shifts, qualifications, and leave exceptions",
+    category: "Navigation",
+    icon: "availability",
+    href: "/availability",
+    keywords: ["shifts", "leave", "roster", "hours", "instructors"],
+    requiredPermissions: ["availability.read"],
+    requiredCapabilities: ["core.availability"],
+    contexts: ["sidebar", "quick_link", "command_palette"],
+  },
+  {
+    id: "fleet",
+    label: "Fleet",
+    description: "Vehicles, compliance, inspections, breakdowns, and challans",
+    category: "Navigation",
+    icon: "fleet",
+    href: "/fleet",
+    keywords: ["vehicles", "cars", "scooters", "insurance", "puc", "breakdown", "challan"],
+    requiredPermissions: ["fleet.read"],
+    requiredCapabilities: ["core.fleet"],
+    contexts: ["sidebar", "mobile_nav", "quick_link", "command_palette"],
+    mobilePrimary: true,
+  },
+  {
+    id: "garage",
+    label: "Garage",
+    description: "Work orders, repairs, and spare parts inventory",
+    category: "Navigation",
+    icon: "garage",
+    href: "/garage",
+    keywords: ["workshop", "mechanic", "work orders", "repairs", "parts", "inventory"],
+    requiredPermissions: ["garage.read"],
+    requiredCapabilities: ["garage.work_orders"],
+    contexts: ["sidebar", "mobile_nav", "quick_link", "command_palette"],
+    mobilePrimary: true,
   },
   {
     id: "referrals",

@@ -6,6 +6,7 @@ from fastapi import APIRouter, Query
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
+from app.core.capabilities import enabled_school_extensions
 from app.core.permissions import Actor, membership, roles
 from app.db.models import (
     Course,
@@ -13,12 +14,15 @@ from app.db.models import (
     Enrollment,
     Guardian,
     Instructor,
+    InventoryPart,
     Learner,
     Membership,
     ReferralCode,
     School,
     TransportRecord,
     User,
+    Vehicle,
+    WorkOrder,
 )
 from app.db.session import DB
 
@@ -367,10 +371,103 @@ def _search_transport_records(
     ]
 
 
+def _search_vehicles(
+    db: Session, m: Membership, actor: User, q: str, limit: int
+) -> list[SearchResultItem]:
+    if not (roles(db, m) & {"owner", "admin", "office", "instructor", "mechanic", "garage_manager"}):
+        return []
+    pattern = f"%{q}%"
+    rows = db.scalars(
+        select(Vehicle)
+        .filter(
+            Vehicle.school_id == m.school_id,
+            or_(
+                Vehicle.registration_number.ilike(pattern),
+                Vehicle.fleet_code.ilike(pattern),
+                Vehicle.manufacturer.ilike(pattern),
+                Vehicle.model.ilike(pattern),
+            ),
+        )
+        .order_by(Vehicle.fleet_code)
+        .limit(limit)
+    ).all()
+    return [
+        SearchResultItem(
+            entity_type="vehicle",
+            entity_id=str(v.id),
+            title=f"{v.fleet_code} · {v.registration_number}",
+            subtitle=f"{v.manufacturer} {v.model} ({v.operational_status.replace('_', ' ')})",
+            route=f"/fleet?selected={v.id}",
+            metadata={"vehicle_category": v.vehicle_category, "status": v.operational_status},
+        )
+        for v in rows
+    ]
+
+
+def _search_garage(
+    db: Session, m: Membership, actor: User, q: str, limit: int
+) -> list[SearchResultItem]:
+    if "garage" not in enabled_school_extensions(db, m.school_id):
+        return []
+    if not (roles(db, m) & {"owner", "admin", "garage_manager", "mechanic"}):
+        return []
+    pattern = f"%{q}%"
+    out: list[SearchResultItem] = []
+    wos = db.scalars(
+        select(WorkOrder)
+        .filter(
+            WorkOrder.school_id == m.school_id,
+            or_(
+                WorkOrder.work_order_code.ilike(pattern),
+                WorkOrder.reported_problem.ilike(pattern),
+            ),
+        )
+        .order_by(WorkOrder.created.desc())
+        .limit(limit)
+    ).all()
+    for wo in wos:
+        out.append(
+            SearchResultItem(
+                entity_type="work_order",
+                entity_id=str(wo.id),
+                title=wo.work_order_code,
+                subtitle=f"{wo.status} · {wo.reported_problem[:60]}",
+                route="/garage",
+                metadata={"status": wo.status, "priority": wo.priority},
+            )
+        )
+    parts = db.scalars(
+        select(InventoryPart)
+        .filter(
+            InventoryPart.school_id == m.school_id,
+            or_(
+                InventoryPart.part_code.ilike(pattern),
+                InventoryPart.name.ilike(pattern),
+            ),
+        )
+        .order_by(InventoryPart.part_code)
+        .limit(max(1, limit - len(out)))
+    ).all()
+    for p in parts:
+        out.append(
+            SearchResultItem(
+                entity_type="inventory_part",
+                entity_id=str(p.id),
+                title=f"{p.part_code} · {p.name}",
+                subtitle=f"Stock: {p.quantity} {p.unit}",
+                route="/garage",
+                metadata={"quantity": p.quantity},
+            )
+        )
+    return out[:limit]
+
+
 for _builtin in (
     _search_learners,
     _search_enquiries,
     _search_enrollments,
+    _search_vehicles,
+    _search_garage,
     _search_members,
     _search_instructors,
     _search_courses,

@@ -904,6 +904,181 @@ function DocumentsOverviewWidget({ school }: { school: ActiveSchoolContext }) {
   );
 }
 
+function FleetOverviewWidget({ school }: { school: ActiveSchoolContext }) {
+  const [data, setData] = useState<{
+    total: number;
+    available: number;
+    restricted: number;
+  } | null>(null);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let alive = true;
+    api<{
+      total: number;
+      group_counts: Record<string, number>;
+    }>(`/schools/${school.id}/vehicles/paged?group_by=operational_status&page_size=1`)
+      .then((res) => {
+        if (!alive) return;
+        const gc = res.group_counts || {};
+        setData({
+          total: res.total,
+          available: gc.available || 0,
+          restricted: res.total - (gc.available || 0),
+        });
+      })
+      .catch((e) => alive && setError((e as Error).message));
+    return () => {
+      alive = false;
+    };
+  }, [school.id]);
+
+  return (
+    <section className="panel grid gap-3 content-start">
+      <SectionHeader
+        title="Fleet & compliance"
+        action={
+          <Link href="/fleet" className="text-xs">
+            Open fleet
+          </Link>
+        }
+      />
+      {error && <p className="text-xs text-danger">{error}</p>}
+      {!error && !data && <p className="text-xs text-muted">Loading fleet…</p>}
+      {data && (
+        <div className="grid grid-cols-3 gap-3 text-sm">
+          <div>
+            <p className="text-muted text-xs">Total</p>
+            <p className="text-xl font-semibold">{data.total}</p>
+          </div>
+          <div>
+            <p className="text-muted text-xs">Available</p>
+            <p className="text-xl font-semibold">{data.available}</p>
+          </div>
+          <div>
+            <p className="text-muted text-xs">Offline / Flagged</p>
+            <p className="text-xl font-semibold">{data.restricted}</p>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function AvailabilityOverviewWidget({ school }: { school: ActiveSchoolContext }) {
+  const [data, setData] = useState<{
+    instructors: number;
+    eligible: number;
+  } | null>(null);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let alive = true;
+    api<{
+      eligible_instructors: Array<{ eligible_now: boolean }>;
+    }>(`/schools/${school.id}/scheduling/resources`)
+      .then((res) => {
+        if (!alive) return;
+        setData({
+          instructors: res.eligible_instructors.length,
+          eligible: res.eligible_instructors.filter((i) => i.eligible_now).length,
+        });
+      })
+      .catch((e) => alive && setError((e as Error).message));
+    return () => {
+      alive = false;
+    };
+  }, [school.id]);
+
+  return (
+    <section className="panel grid gap-3 content-start">
+      <SectionHeader
+        title="Instructor availability"
+        action={
+          <Link href="/availability" className="text-xs">
+            Manage shifts
+          </Link>
+        }
+      />
+      {error && <p className="text-xs text-danger">{error}</p>}
+      {!error && !data && <p className="text-xs text-muted">Loading roster…</p>}
+      {data && (
+        <div className="grid grid-cols-2 gap-3 text-sm">
+          <div>
+            <p className="text-muted text-xs">Active instructors</p>
+            <p className="text-xl font-semibold">{data.instructors}</p>
+          </div>
+          <div>
+            <p className="text-muted text-xs">Eligible today</p>
+            <p className="text-xl font-semibold">{data.eligible}</p>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function GarageOverviewWidget({ school }: { school: ActiveSchoolContext }) {
+  const [data, setData] = useState<{
+    open_work_orders: number;
+    in_progress: number;
+    awaiting_inspection: number;
+    low_stock_parts: number;
+  } | null>(null);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let alive = true;
+    api<{
+      open_work_orders: number;
+      in_progress: number;
+      awaiting_inspection: number;
+      low_stock_parts: number;
+    }>(`/schools/${school.id}/garage/overview`)
+      .then((res) => {
+        if (!alive) return;
+        setData(res);
+      })
+      .catch((e) => alive && setError((e as Error).message));
+    return () => {
+      alive = false;
+    };
+  }, [school.id]);
+
+  return (
+    <section className="panel grid gap-3 content-start">
+      <SectionHeader
+        title="Garage & work orders"
+        action={
+          <Link href="/garage" className="text-xs">
+            Open garage
+          </Link>
+        }
+      />
+      {error && <p className="text-xs text-danger">{error}</p>}
+      {!error && !data && <p className="text-xs text-muted">Loading garage…</p>}
+      {data && (
+        <div className="grid grid-cols-3 gap-3 text-sm">
+          <div>
+            <p className="text-muted text-xs">Active jobs</p>
+            <p className="text-xl font-semibold">
+              {data.open_work_orders + data.in_progress}
+            </p>
+          </div>
+          <div>
+            <p className="text-muted text-xs">Needs inspection</p>
+            <p className="text-xl font-semibold">{data.awaiting_inspection}</p>
+          </div>
+          <div>
+            <p className="text-muted text-xs">Low stock</p>
+            <p className="text-xl font-semibold">{data.low_stock_parts}</p>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
+
 export function DashboardWidgetCard({
   widgetId,
   title,
@@ -923,6 +1098,15 @@ export function DashboardWidgetCard({
       )}
       {widgetId === "documents_overview" && (
         <DocumentsOverviewWidget school={school} />
+      )}
+      {widgetId === "fleet_overview" && (
+        <FleetOverviewWidget school={school} />
+      )}
+      {widgetId === "availability_overview" && (
+        <AvailabilityOverviewWidget school={school} />
+      )}
+      {widgetId === "garage_overview" && (
+        <GarageOverviewWidget school={school} />
       )}
       {widgetId === "referral_overview" && (
         <ReferralOverviewWidget school={school} />

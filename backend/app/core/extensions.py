@@ -33,14 +33,23 @@ EXTENSIONS: dict[str, ExtensionDefinition] = {
             "Work orders, repair jobs, preventive maintenance scheduling, spare parts "
             "inventory, and post-repair roadworthiness inspections."
         ),
-        status="planned",
+        status="available",
         dependencies=(),
         capabilities=(
             "garage.work_orders",
             "garage.preventive_maintenance",
             "garage.parts_inventory",
         ),
-        permissions=("garage.read", "garage.manage", "garage.certify"),
+        permissions=(
+            "garage.read",
+            "garage.work_orders.create",
+            "garage.work_orders.assign",
+            "garage.work_orders.update",
+            "garage.work_orders.complete",
+            "garage.inspections.manage",
+            "garage.inventory.read",
+            "garage.inventory.manage",
+        ),
         roles=("mechanic", "garage_manager"),
         responsibility_contract=(
             "When enabled and an active mechanic is available, maintenance tasks "

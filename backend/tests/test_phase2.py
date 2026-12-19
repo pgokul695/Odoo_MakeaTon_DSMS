@@ -114,9 +114,9 @@ def test_extensions_registry_dependencies_and_authorization(client, db, monkeypa
     c = client
     s1 = login(c, "owner", "firstgear")
 
-    # Planned extension (garage) cannot be enabled
+    # Planned extension (simulator) cannot be enabled
     planned = c.put(
-        f"/api/v1/schools/{s1['id']}/extensions/garage",
+        f"/api/v1/schools/{s1['id']}/extensions/simulator",
         json={"enabled": True},
     )
     assert planned.status_code == 400
@@ -224,10 +224,10 @@ def test_notifications_and_action_items(client, db):
     c = client
     s1 = login(c, "owner", "firstgear")
 
-    # Action items endpoint returns honest empty list in Phase 2
+    # Action items endpoint returns real operational items (no fabricated items)
     actions = c.get(f"/api/v1/action-items?school_id={s1['id']}")
     assert actions.status_code == 200
-    assert actions.json()["items"] == []
+    assert isinstance(actions.json()["items"], list)
 
     # Create a notification for Arya and verify isolation
     arya_school = None

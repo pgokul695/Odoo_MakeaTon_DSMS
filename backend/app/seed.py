@@ -1,4 +1,4 @@
-from datetime import timedelta
+from datetime import date, timedelta
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -8,18 +8,31 @@ from app.core.security import audit, now
 from app.db.session import engine
 from app.db.models import (
     Course,
+    CourseActivityRequirement,
     Enquiry,
     EnquiryStatusHistory,
     Enrollment,
     EnrollmentAgreement,
+    EnrollmentEntitlement,
     EnrollmentStatusHistory,
     FollowUp,
     Guardian,
+    Instructor,
+    InstructorQualification,
+    InstructorShift,
+    InventoryPart,
     Learner,
+    MaintenanceRecord,
     Membership,
     ReferralCode,
     School,
+    SchoolExtension,
     User,
+    Vehicle,
+    VehicleCustodianAssignment,
+    VehicleIncident,
+    VehicleInspection,
+    WorkOrder,
 )
 from app.modules.auth import create, identity
 
@@ -202,6 +215,290 @@ def _seed_phase3_school_data(db: Session, s: School, ids: dict, owner: User) -> 
             )
 
 
+def _seed_phase5_school_data(db: Session, s: School, ids: dict, owner: User) -> None:
+    courses = db.scalars(select(Course).filter_by(school_id=s.id)).all()
+    for c in courses:
+        has_reqs = db.scalar(
+            select(CourseActivityRequirement.id).filter_by(
+                school_id=s.id, course_id=c.id
+            )
+        )
+        if not has_reqs:
+            if c.code == "TWO-WHEELER":
+                reqs = [
+                    ("practical_riding", 10, 30, "two_wheeler", "instructor_two_wheeler", "vehicle_and_instructor", False, True),
+                    ("road_signs_training", 1, 60, "any", None, "classroom", False, False),
+                ]
+            elif c.code == "CAR-LEARNER":
+                reqs = [
+                    ("practical_driving", 20, 45, "car", "instructor_lmv", "vehicle_and_instructor", True, True),
+                    ("theory", 2, 60, "any", None, "classroom", False, False),
+                    ("simulator_training", 4, 30, "any", None, "simulator", False, False),
+                ]
+            elif c.code == "CAR-LICENCE":
+                reqs = [
+                    ("practical_driving", 20, 45, "car", "instructor_lmv", "vehicle_and_instructor", True, True),
+                    ("theory", 2, 60, "any", None, "classroom", False, False),
+                    ("simulator_training", 4, 30, "any", None, "simulator", False, False),
+                    ("actual_driving_test_vehicle", 1, 60, "car", "instructor_lmv", "vehicle_and_instructor", False, False),
+                ]
+            else:
+                reqs = [
+                    ("refresher_lesson", 1, 60, "car", "instructor_lmv", "vehicle_and_instructor", False, True),
+                ]
+            for act, cnt, dur, vcat, qual, rtype, pickup, consumes in reqs:
+                db.add(
+                    CourseActivityRequirement(
+                        school_id=s.id,
+                        course_id=c.id,
+                        activity_type=act,
+                        session_count=cnt,
+                        duration_minutes=dur,
+                        vehicle_category=vcat,
+                        required_qualification=qual,
+                        resource_type=rtype,
+                        pickup_supported=pickup,
+                        consumes_entitlement=consumes,
+                    )
+                )
+
+    for enr in db.scalars(select(Enrollment).filter_by(school_id=s.id, status="ACTIVE")).all():
+        has_ent = db.scalar(
+            select(EnrollmentEntitlement.id).filter_by(
+                school_id=s.id, enrollment_id=enr.id
+            )
+        )
+        if not has_ent and enr.course_id:
+            reqs = db.scalars(
+                select(CourseActivityRequirement).filter_by(
+                    school_id=s.id, course_id=enr.course_id, consumes_entitlement=True
+                )
+            ).all()
+            for r in reqs:
+                db.add(
+                    EnrollmentEntitlement(
+                        school_id=s.id,
+                        enrollment_id=enr.id,
+                        activity_type=r.activity_type,
+                        purchased_count=r.session_count,
+                        consumed_count=0,
+                        adjusted_count=0,
+                    )
+                )
+
+    if s.slug != "firstgear":
+        return
+
+    extra_instructors = [
+        ("meera", "Meera Nair", "female", ["car", "two_wheeler"]),
+        ("arjun", "Arjun Menon", "male", ["car"]),
+        ("priya", "Priya Sharma", "female", ["car", "two_wheeler"]),
+        ("vikram", "Vikram Rao", "male", ["car"]),
+        ("neha", "Neha Joshi", "female", ["two_wheeler"]),
+        ("kiran", "Kiran Das", "male", ["car", "two_wheeler"]),
+        ("ananya", "Ananya Iyer", "female", ["car"]),
+        ("rohan", "Rohan Kulkarni", "male", ["car", "two_wheeler"]),
+    ]
+    for alias, full_name, gender, cats in extra_instructors:
+        if alias not in ids:
+            email = f"firstgear.{alias}@example.com"
+            u = identity(db, email) or create(db, email, full_name, "Gear-demo-2026!", True)
+            mem = join(db, s.id, u, "instructor", owner)
+            ids[alias] = mem.id
+            inst = db.scalar(select(Instructor).filter_by(school_id=s.id, member_id=mem.id))
+            if inst:
+                inst.gender = gender
+                inst.vehicle_categories = cats
+                inst.licence_review_status = "reviewed"
+                inst.licence_source_type = "MANUAL_ENTRY"
+
+    all_inst_rows = db.scalars(select(Instructor).filter_by(school_id=s.id)).all()
+    for inst in all_inst_rows:
+        has_shift = db.scalar(
+            select(InstructorShift.id).filter_by(
+                school_id=s.id, instructor_id=inst.member_id
+            )
+        )
+        if not has_shift:
+            for dow in range(6):
+                db.add(
+                    InstructorShift(
+                        school_id=s.id,
+                        instructor_id=inst.member_id,
+                        day_of_week=dow,
+                        start_time="06:00",
+                        end_time="10:00",
+                        shift_label="Morning",
+                    )
+                )
+                db.add(
+                    InstructorShift(
+                        school_id=s.id,
+                        instructor_id=inst.member_id,
+                        day_of_week=dow,
+                        start_time="16:00",
+                        end_time="20:00",
+                        shift_label="Evening",
+                    )
+                )
+        has_qual = db.scalar(
+            select(InstructorQualification.id).filter_by(
+                school_id=s.id, instructor_id=inst.member_id
+            )
+        )
+        if not has_qual:
+            for vcat in inst.vehicle_categories or ["car"]:
+                db.add(
+                    InstructorQualification(
+                        school_id=s.id,
+                        instructor_id=inst.member_id,
+                        vehicle_category=vcat,
+                        qualification_code="instructor_lmv" if vcat == "car" else "instructor_two_wheeler",
+                        review_status="APPROVED",
+                    )
+                )
+
+    if not db.scalar(select(Vehicle).filter_by(school_id=s.id)):
+        today = date.today()
+        cars = []
+        for idx in range(1, 13):
+            v = Vehicle(
+                school_id=s.id,
+                fleet_code=f"FG-CAR-{idx:02d}",
+                registration_number=f"KL07FG{1000 + idx}",
+                manufacturer="Maruti Suzuki" if idx % 2 else "Hyundai",
+                model="Swift" if idx % 2 else "i10 Nios",
+                vehicle_category="car",
+                fuel_type="petrol",
+                transmission="manual" if idx <= 10 else "automatic",
+                dual_control=True,
+                odometer_km=12000 + idx * 1450,
+                registration_date=today - timedelta(days=700),
+                registration_valid_upto=today + timedelta(days=900),
+                insurance_valid_upto=today + timedelta(days=12 if idx == 3 else 220),
+                puc_valid_upto=today + timedelta(days=120),
+                fitness_valid_upto=today + timedelta(days=400),
+                operational_status="available" if idx != 12 else "under_maintenance",
+                source_type="MANUAL_ENTRY",
+            )
+            db.add(v)
+            cars.append(v)
+        for idx in range(1, 7):
+            v = Vehicle(
+                school_id=s.id,
+                fleet_code=f"FG-SC-{idx:02d}",
+                registration_number=f"KL07FG20{idx:02d}",
+                manufacturer="Honda",
+                model="Activa 6G",
+                vehicle_category="two_wheeler",
+                fuel_type="petrol",
+                transmission="automatic",
+                dual_control=False,
+                odometer_km=4500 + idx * 600,
+                registration_date=today - timedelta(days=400),
+                registration_valid_upto=today + timedelta(days=1100),
+                insurance_valid_upto=today + timedelta(days=250),
+                puc_valid_upto=today + timedelta(days=150),
+                operational_status="available",
+                source_type="MANUAL_ENTRY",
+            )
+            db.add(v)
+        db.flush()
+        db.add(
+            VehicleCustodianAssignment(
+                school_id=s.id,
+                vehicle_id=cars[0].id,
+                member_id=ids["isha"],
+                role_type="primary_custodian",
+            )
+        )
+        db.add(
+            VehicleInspection(
+                school_id=s.id,
+                vehicle_id=cars[0].id,
+                inspector_member_id=ids["isha"],
+                odometer_km=cars[0].odometer_km,
+                checklist=[{"item": "Dual-control brakes", "ok": True}],
+                overall_outcome="pass",
+                serious_defect=False,
+            )
+        )
+        inc = VehicleIncident(
+            school_id=s.id,
+            vehicle_id=cars[11].id,
+            reported_by_member_id=ids["rahul"],
+            responsible_member_id=ids["office"],
+            assignment_reason="office_coordinator",
+            severity="medium",
+            vehicle_operational=False,
+            description="Clutch cable wear noticed during afternoon session.",
+            status="OPEN",
+        )
+        db.add(inc)
+        db.flush()
+        mr = MaintenanceRecord(
+            school_id=s.id,
+            vehicle_id=cars[11].id,
+            incident_id=inc.id,
+            title="Clutch cable replacement",
+            service_provider="FirstGear In-House Garage",
+            status="IN_PROGRESS",
+            planned_date=today,
+            estimated_cost_paise=180000,
+            requires_inspection=True,
+        )
+        db.add(mr)
+        db.flush()
+
+        ext = db.scalar(
+            select(SchoolExtension).filter_by(school_id=s.id, extension_id="garage")
+        )
+        if not ext:
+            db.add(SchoolExtension(school_id=s.id, extension_id="garage", enabled=True))
+        elif not ext.enabled:
+            ext.enabled = True
+
+        if "mechanic" not in ids:
+            mech_u = identity(db, "firstgear.mechanic@example.com") or create(
+                db, "firstgear.mechanic@example.com", "Suresh Mechanic", "Gear-demo-2026!", True
+            )
+            ids["mechanic"] = join(db, s.id, mech_u, "mechanic", owner).id
+
+        db.add(
+            WorkOrder(
+                school_id=s.id,
+                work_order_code="WO-0001",
+                vehicle_id=cars[11].id,
+                incident_id=inc.id,
+                maintenance_record_id=mr.id,
+                assigned_mechanic_id=ids["mechanic"],
+                priority="high",
+                status="IN_PROGRESS",
+                reported_problem="Clutch cable wear noticed during afternoon session.",
+                planned_work="Replace clutch cable and adjust dual-control linkage.",
+                estimated_cost_paise=180000,
+                requires_inspection=True,
+            )
+        )
+        for pcode, pname, qty, min_q, cost in [
+            ("CLUTCH-SWF-01", "Swift Clutch Cable", 4, 2, 65000),
+            ("BRAKE-PAD-02", "Front Brake Pad Set", 1, 2, 120000),
+            ("ENG-OIL-5W30", "Synthetic Engine Oil 1L", 12, 4, 48000),
+        ]:
+            db.add(
+                InventoryPart(
+                    school_id=s.id,
+                    part_code=pcode,
+                    name=pname,
+                    vehicle_category="car",
+                    quantity=qty,
+                    unit="pcs",
+                    min_quantity=min_q,
+                    unit_cost_paise=cost,
+                )
+            )
+
+
 def seed(db):
     if settings.app_env not in ("development", "test"):
         raise RuntimeError("Only development and test databases may be seeded")
@@ -220,6 +517,7 @@ def seed(db):
             owner = next((u for _, u in rows if u.email.startswith(f"{slug}.owner@")), None)
             if owner and "arya" in ids and "isha" in ids and "office" in ids:
                 _seed_phase3_school_data(db, s, ids, owner)
+                _seed_phase5_school_data(db, s, ids, owner)
             continue
         s = School(
             slug=slug,
@@ -261,6 +559,7 @@ def seed(db):
             ).instructor_id = ids[teacher]
             audit(db, "guardian.created", g, owner, s.id)
         _seed_phase3_school_data(db, s, ids, owner)
+        _seed_phase5_school_data(db, s, ids, owner)
 
 
 if __name__ == "__main__":

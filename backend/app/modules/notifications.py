@@ -1,5 +1,5 @@
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from typing import Callable
 from uuid import UUID
 
@@ -7,6 +7,7 @@ from fastapi import APIRouter, Query
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session
 
+from app.core.capabilities import enabled_school_extensions
 from app.core.permissions import Actor, membership, roles
 from app.core.security import now, require
 from app.db.models import (
@@ -14,10 +15,15 @@ from app.db.models import (
     Enquiry,
     Enrollment,
     FollowUp,
+    InstructorAvailabilityException,
+    InventoryPart,
     LearnerDocument,
     Membership,
     Notification,
     TrialRequest,
+    Vehicle,
+    VehicleIncident,
+    WorkOrder,
 )
 from app.db.session import DB
 
@@ -320,6 +326,152 @@ def _crm_and_enrollment_action_items(
 
 
 register_action_provider(_crm_and_enrollment_action_items)
+
+
+def _fleet_availability_and_garage_action_items(
+    db: Session, m: Membership
+) -> list[ActionItem]:
+    member_roles = roles(db, m)
+    items: list[ActionItem] = []
+
+    if member_roles & {"owner", "admin", "office", "garage_manager", "mechanic"}:
+        incidents = db.scalars(
+            select(VehicleIncident)
+            .filter(
+                VehicleIncident.school_id == m.school_id,
+                VehicleIncident.status == "OPEN",
+            )
+            .order_by(VehicleIncident.created.desc())
+            .limit(8)
+        ).all()
+        for inc in incidents:
+            items.append(
+                ActionItem(
+                    id=f"incident:{inc.id}",
+                    module="fleet",
+                    entity_type="vehicle_incidents",
+                    entity_id=str(inc.id),
+                    priority="high" if not inc.vehicle_operational else "medium",
+                    status="open",
+                    title=f"Vehicle issue ({inc.severity})",
+                    description=inc.description[:120],
+                    route=f"/fleet?selected={inc.vehicle_id}",
+                    responsible_member_id=str(inc.responsible_member_id)
+                    if inc.responsible_member_id
+                    else None,
+                )
+            )
+
+    if member_roles & {"owner", "admin", "office"}:
+        today = date.today()
+        soon = today + timedelta(days=30)
+        vehicles = db.scalars(
+            select(Vehicle)
+            .filter_by(school_id=m.school_id)
+            .order_by(Vehicle.fleet_code)
+            .limit(40)
+        ).all()
+        for v in vehicles:
+            for label, dt in (
+                ("Insurance", v.insurance_valid_upto),
+                ("PUC", v.puc_valid_upto),
+                ("Fitness", v.fitness_valid_upto),
+            ):
+                if dt is not None and dt <= soon:
+                    expired = dt < today
+                    items.append(
+                        ActionItem(
+                            id=f"vehicle_doc:{v.id}:{label.lower()}",
+                            module="fleet",
+                            entity_type="vehicles",
+                            entity_id=str(v.id),
+                            priority="high" if expired else "medium",
+                            status="expired" if expired else "expiring_soon",
+                            title=f"{v.fleet_code} {label} {'expired' if expired else 'expiring soon'}",
+                            description=f"{v.registration_number} valid upto {dt.isoformat()}",
+                            route=f"/fleet?selected={v.id}",
+                        )
+                    )
+                    break
+
+        pending_leave = db.scalars(
+            select(InstructorAvailabilityException)
+            .filter_by(school_id=m.school_id, approval_status="PENDING")
+            .order_by(InstructorAvailabilityException.start_at)
+            .limit(8)
+        ).all()
+        for ex in pending_leave:
+            items.append(
+                ActionItem(
+                    id=f"leave:{ex.id}",
+                    module="availability",
+                    entity_type="instructor_availability_exceptions",
+                    entity_id=str(ex.id),
+                    priority="medium",
+                    status="pending",
+                    title="Instructor absence awaiting review",
+                    description=f"{ex.kind.replace('_', ' ')} ({ex.start_at.date().isoformat()})",
+                    route="/availability",
+                    due_at=ex.start_at,
+                )
+            )
+
+    if "garage" in enabled_school_extensions(db, m.school_id) and (
+        member_roles & {"owner", "admin", "garage_manager", "mechanic"}
+    ):
+        awaiting = db.scalars(
+            select(WorkOrder)
+            .filter(
+                WorkOrder.school_id == m.school_id,
+                WorkOrder.status.in_(["REPAIR_COMPLETED", "AWAITING_INSPECTION"]),
+            )
+            .order_by(WorkOrder.updated.desc())
+            .limit(8)
+        ).all()
+        for wo in awaiting:
+            items.append(
+                ActionItem(
+                    id=f"work_order:{wo.id}",
+                    module="garage",
+                    entity_type="work_orders",
+                    entity_id=str(wo.id),
+                    priority="high",
+                    status=wo.status.lower(),
+                    title=f"{wo.work_order_code} awaiting post-repair inspection",
+                    description=wo.reported_problem[:120],
+                    route="/garage",
+                    responsible_member_id=str(wo.assigned_mechanic_id)
+                    if wo.assigned_mechanic_id
+                    else None,
+                )
+            )
+        low_parts = db.scalars(
+            select(InventoryPart)
+            .filter(
+                InventoryPart.school_id == m.school_id,
+                InventoryPart.quantity <= InventoryPart.min_quantity,
+            )
+            .limit(6)
+        ).all()
+        for p in low_parts:
+            items.append(
+                ActionItem(
+                    id=f"part:{p.id}",
+                    module="garage",
+                    entity_type="inventory_parts",
+                    entity_id=str(p.id),
+                    priority="medium",
+                    status="low_stock",
+                    title=f"Low stock: {p.part_code} ({p.name})",
+                    description=f"{p.quantity} {p.unit} remaining (min {p.min_quantity})",
+                    route="/garage",
+                )
+            )
+
+    return items
+
+
+register_action_provider(_fleet_availability_and_garage_action_items)
 
 
 @router.get("/action-items")

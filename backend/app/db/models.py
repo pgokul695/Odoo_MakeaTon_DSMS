@@ -75,6 +75,11 @@ class Instructor(Profile, Base):
     vehicle_categories: Mapped[list] = col(JSON, default=list)
     licence_number: Mapped[str | None]
     licence_expiry: Mapped[date | None] = col(Date, default=None)
+    licence_review_status: Mapped[str] = col(
+        default="UNREVIEWED", server_default="UNREVIEWED"
+    )
+    licence_source_type: Mapped[str | None]
+    gender: Mapped[str | None]
     working_days: Mapped[list] = col(JSON, default=list)
     preferred_shifts: Mapped[list] = col(JSON, default=list)
     service_areas: Mapped[list] = col(JSON, default=list)
@@ -143,7 +148,8 @@ class Role(Tenant, Base):
         member_fk("member_id"),
         UniqueConstraint("school_id", "member_id", "role"),
         CheckConstraint(
-            "role in ('owner','admin','office','instructor','student','parent')"
+            "role in ('owner','admin','office','instructor','student','parent','mechanic','garage_manager')",
+            name="ck_roles_role",
         ),
     )
 
@@ -258,6 +264,8 @@ class Course(Tenant, Base):
     vehicle_category: Mapped[str]
     pricing_model: Mapped[str] = col(default="package", server_default="package")
     base_price_paise: Mapped[int]
+    extra_lesson_price_paise: Mapped[int] = col(default=45000, server_default="45000")
+    cancellation_hours: Mapped[int] = col(default=3, server_default="3")
     practical_lesson_count: Mapped[int]
     lesson_duration_minutes: Mapped[int]
     additional_sessions: Mapped[dict] = col(JSON, default=dict)
@@ -269,6 +277,8 @@ class Course(Tenant, Base):
         UniqueConstraint("school_id", "code"),
         UniqueConstraint("school_id", "id"),
         CheckConstraint("base_price_paise >= 0"),
+        CheckConstraint("extra_lesson_price_paise >= 0"),
+        CheckConstraint("cancellation_hours >= 0"),
         CheckConstraint("pricing_model in ('package','per_lesson')"),
     )
 
@@ -572,3 +582,379 @@ class TransportSyncEvent(Tenant, Base):
     previous_snapshot: Mapped[dict | None] = col(JSON, default=None)
     error_message: Mapped[str | None]
     __table_args__ = (member_fk("actor_member_id"),)
+
+
+class CourseActivityRequirement(Tenant, Base):
+    __tablename__ = "course_activity_requirements"
+    course_id: Mapped[UUID]
+    activity_type: Mapped[str]
+    session_count: Mapped[int]
+    duration_minutes: Mapped[int]
+    vehicle_category: Mapped[str] = col(default="any", server_default="any")
+    required_qualification: Mapped[str | None]
+    resource_type: Mapped[str] = col(
+        default="vehicle_and_instructor", server_default="vehicle_and_instructor"
+    )
+    pickup_supported: Mapped[bool] = col(default=False, server_default="false")
+    consumes_entitlement: Mapped[bool] = col(default=True, server_default="true")
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["school_id", "course_id"], ["courses.school_id", "courses.id"]
+        ),
+        CheckConstraint("session_count >= 1"),
+        CheckConstraint("duration_minutes >= 10"),
+    )
+
+
+class EnrollmentEntitlement(Tenant, Base):
+    __tablename__ = "enrollment_entitlements"
+    enrollment_id: Mapped[UUID]
+    activity_type: Mapped[str]
+    purchased_count: Mapped[int]
+    consumed_count: Mapped[int] = col(default=0, server_default="0")
+    adjusted_count: Mapped[int] = col(default=0, server_default="0")
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["school_id", "enrollment_id"], ["enrollments.school_id", "enrollments.id"]
+        ),
+        UniqueConstraint("school_id", "enrollment_id", "activity_type"),
+        CheckConstraint("purchased_count + adjusted_count - consumed_count >= 0"),
+    )
+
+
+class EntitlementAdjustment(Tenant, Base):
+    __tablename__ = "entitlement_adjustments"
+    entitlement_id: Mapped[UUID] = col(ForeignKey("enrollment_entitlements.id"))
+    delta: Mapped[int]
+    reason: Mapped[str]
+    actor_member_id: Mapped[UUID]
+    __table_args__ = (member_fk("actor_member_id"),)
+
+
+class InstructorQualification(Tenant, Base):
+    __tablename__ = "instructor_qualifications"
+    instructor_id: Mapped[UUID]
+    qualification_code: Mapped[str]
+    vehicle_category: Mapped[str]
+    valid_upto: Mapped[date | None] = col(Date, default=None)
+    review_status: Mapped[str] = col(default="APPROVED", server_default="APPROVED")
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["school_id", "instructor_id"],
+            ["instructors.school_id", "instructors.member_id"],
+        ),
+        UniqueConstraint(
+            "school_id", "instructor_id", "qualification_code", "vehicle_category"
+        ),
+    )
+
+
+class InstructorShift(Tenant, Base):
+    __tablename__ = "instructor_shifts"
+    instructor_id: Mapped[UUID]
+    day_of_week: Mapped[int]
+    start_time: Mapped[str]
+    end_time: Mapped[str]
+    shift_label: Mapped[str | None]
+    active: Mapped[bool] = col(default=True, server_default="true")
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["school_id", "instructor_id"],
+            ["instructors.school_id", "instructors.member_id"],
+        ),
+        CheckConstraint("day_of_week >= 0 and day_of_week <= 6"),
+    )
+
+
+class InstructorAvailabilityException(Tenant, Base):
+    __tablename__ = "instructor_availability_exceptions"
+    instructor_id: Mapped[UUID]
+    kind: Mapped[str]
+    start_at: Mapped[datetime]
+    end_at: Mapped[datetime]
+    reason: Mapped[str | None]
+    approval_status: Mapped[str] = col(default="PENDING", server_default="PENDING")
+    reported_by_member_id: Mapped[UUID]
+    approved_by_member_id: Mapped[UUID | None]
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["school_id", "instructor_id"],
+            ["instructors.school_id", "instructors.member_id"],
+        ),
+        member_fk("reported_by_member_id"),
+        member_fk("approved_by_member_id"),
+        CheckConstraint("end_at > start_at"),
+    )
+
+
+class Vehicle(Tenant, Base):
+    __tablename__ = "vehicles"
+    fleet_code: Mapped[str]
+    registration_number: Mapped[str]
+    manufacturer: Mapped[str]
+    model: Mapped[str]
+    vehicle_category: Mapped[str]
+    fuel_type: Mapped[str] = col(default="petrol", server_default="petrol")
+    transmission: Mapped[str] = col(default="manual", server_default="manual")
+    dual_control: Mapped[bool] = col(default=False, server_default="false")
+    odometer_km: Mapped[int] = col(default=0, server_default="0")
+    registration_date: Mapped[date | None] = col(Date, default=None)
+    registration_valid_upto: Mapped[date | None] = col(Date, default=None)
+    insurance_valid_upto: Mapped[date | None] = col(Date, default=None)
+    puc_valid_upto: Mapped[date | None] = col(Date, default=None)
+    fitness_valid_upto: Mapped[date | None] = col(Date, default=None)
+    operational_status: Mapped[str] = col(default="available", server_default="available")
+    source_type: Mapped[str] = col(
+        default="MANUAL_ENTRY", server_default="MANUAL_ENTRY"
+    )
+    synthetic: Mapped[bool] = col(default=False, server_default="false")
+    notes: Mapped[str | None]
+    updated: Mapped[datetime] = col(server_default=func.now(), onupdate=func.now())
+    __table_args__ = (
+        UniqueConstraint("school_id", "id"),
+        UniqueConstraint("school_id", "registration_number"),
+        UniqueConstraint("school_id", "fleet_code"),
+        CheckConstraint("odometer_km >= 0"),
+    )
+
+
+class VehicleCustodianAssignment(Tenant, Base):
+    __tablename__ = "vehicle_custodian_assignments"
+    vehicle_id: Mapped[UUID]
+    member_id: Mapped[UUID]
+    role_type: Mapped[str] = col(
+        default="primary_custodian", server_default="primary_custodian"
+    )
+    starts_at: Mapped[datetime] = col(server_default=func.now())
+    ends_at: Mapped[datetime | None]
+    active: Mapped[bool] = col(default=True, server_default="true")
+    notes: Mapped[str | None]
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["school_id", "vehicle_id"], ["vehicles.school_id", "vehicles.id"]
+        ),
+        member_fk("member_id"),
+    )
+
+
+class VehicleInspection(Tenant, Base):
+    __tablename__ = "vehicle_inspections"
+    vehicle_id: Mapped[UUID]
+    inspector_member_id: Mapped[UUID]
+    odometer_km: Mapped[int]
+    checklist: Mapped[list] = col(JSON, default=list)
+    overall_outcome: Mapped[str]
+    serious_defect: Mapped[bool] = col(default=False, server_default="false")
+    notes: Mapped[str | None]
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["school_id", "vehicle_id"], ["vehicles.school_id", "vehicles.id"]
+        ),
+        member_fk("inspector_member_id"),
+    )
+
+
+class VehicleIncident(Tenant, Base):
+    __tablename__ = "vehicle_incidents"
+    vehicle_id: Mapped[UUID]
+    reported_by_member_id: Mapped[UUID]
+    responsible_member_id: Mapped[UUID | None]
+    assignment_reason: Mapped[str | None]
+    severity: Mapped[str]
+    vehicle_operational: Mapped[bool] = col(default=False, server_default="false")
+    description: Mapped[str]
+    status: Mapped[str] = col(default="OPEN", server_default="OPEN")
+    resolved_at: Mapped[datetime | None]
+    __table_args__ = (
+        UniqueConstraint("school_id", "id"),
+        ForeignKeyConstraint(
+            ["school_id", "vehicle_id"], ["vehicles.school_id", "vehicles.id"]
+        ),
+        member_fk("reported_by_member_id"),
+        member_fk("responsible_member_id"),
+    )
+
+
+class ResourceAvailabilityRestriction(Tenant, Base):
+    __tablename__ = "resource_availability_restrictions"
+    resource_type: Mapped[str]
+    vehicle_id: Mapped[UUID | None]
+    instructor_id: Mapped[UUID | None]
+    reason_code: Mapped[str]
+    reason: Mapped[str]
+    start_at: Mapped[datetime] = col(server_default=func.now())
+    end_at: Mapped[datetime | None]
+    active: Mapped[bool] = col(default=True, server_default="true")
+    created_by_member_id: Mapped[UUID]
+    resolved_by_member_id: Mapped[UUID | None]
+    resolved_at: Mapped[datetime | None]
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["school_id", "vehicle_id"], ["vehicles.school_id", "vehicles.id"]
+        ),
+        ForeignKeyConstraint(
+            ["school_id", "instructor_id"],
+            ["instructors.school_id", "instructors.member_id"],
+        ),
+        member_fk("created_by_member_id"),
+        member_fk("resolved_by_member_id"),
+    )
+
+
+class MaintenanceRecord(Tenant, Base):
+    __tablename__ = "maintenance_records"
+    vehicle_id: Mapped[UUID]
+    incident_id: Mapped[UUID | None]
+    title: Mapped[str]
+    service_provider: Mapped[str | None]
+    status: Mapped[str] = col(default="PLANNED", server_default="PLANNED")
+    planned_date: Mapped[date | None] = col(Date, default=None)
+    completed_at: Mapped[datetime | None]
+    odometer_km: Mapped[int | None]
+    next_service_date: Mapped[date | None] = col(Date, default=None)
+    next_service_odometer_km: Mapped[int | None]
+    estimated_cost_paise: Mapped[int] = col(default=0, server_default="0")
+    actual_cost_paise: Mapped[int] = col(default=0, server_default="0")
+    requires_inspection: Mapped[bool] = col(default=True, server_default="true")
+    notes: Mapped[str | None]
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["school_id", "vehicle_id"], ["vehicles.school_id", "vehicles.id"]
+        ),
+        ForeignKeyConstraint(
+            ["school_id", "incident_id"],
+            ["vehicle_incidents.school_id", "vehicle_incidents.id"],
+        ),
+        CheckConstraint("estimated_cost_paise >= 0 and actual_cost_paise >= 0"),
+    )
+
+
+class WorkOrder(Tenant, Base):
+    __tablename__ = "work_orders"
+    work_order_code: Mapped[str]
+    vehicle_id: Mapped[UUID]
+    incident_id: Mapped[UUID | None]
+    maintenance_record_id: Mapped[UUID | None] = col(
+        ForeignKey("maintenance_records.id")
+    )
+    assigned_mechanic_id: Mapped[UUID | None]
+    priority: Mapped[str] = col(default="medium", server_default="medium")
+    status: Mapped[str] = col(default="OPEN", server_default="OPEN")
+    reported_problem: Mapped[str]
+    diagnosis: Mapped[str | None]
+    planned_work: Mapped[str | None]
+    completed_work: Mapped[str | None]
+    estimated_cost_paise: Mapped[int] = col(default=0, server_default="0")
+    actual_cost_paise: Mapped[int] = col(default=0, server_default="0")
+    requires_inspection: Mapped[bool] = col(default=True, server_default="true")
+    started_at: Mapped[datetime | None]
+    completed_at: Mapped[datetime | None]
+    updated: Mapped[datetime] = col(server_default=func.now(), onupdate=func.now())
+    __table_args__ = (
+        UniqueConstraint("school_id", "id"),
+        UniqueConstraint("school_id", "work_order_code"),
+        ForeignKeyConstraint(
+            ["school_id", "vehicle_id"], ["vehicles.school_id", "vehicles.id"]
+        ),
+        ForeignKeyConstraint(
+            ["school_id", "incident_id"],
+            ["vehicle_incidents.school_id", "vehicle_incidents.id"],
+        ),
+        member_fk("assigned_mechanic_id"),
+    )
+
+
+class InventoryPart(Tenant, Base):
+    __tablename__ = "inventory_parts"
+    part_code: Mapped[str]
+    name: Mapped[str]
+    vehicle_category: Mapped[str | None]
+    quantity: Mapped[int] = col(default=0, server_default="0")
+    unit: Mapped[str] = col(default="pcs", server_default="pcs")
+    min_quantity: Mapped[int] = col(default=2, server_default="2")
+    unit_cost_paise: Mapped[int] = col(default=0, server_default="0")
+    __table_args__ = (
+        UniqueConstraint("school_id", "id"),
+        UniqueConstraint("school_id", "part_code"),
+        CheckConstraint("quantity >= 0"),
+    )
+
+
+class InventoryMovement(Tenant, Base):
+    __tablename__ = "inventory_movements"
+    part_id: Mapped[UUID]
+    work_order_id: Mapped[UUID | None]
+    movement_type: Mapped[str]
+    quantity_delta: Mapped[int]
+    actor_member_id: Mapped[UUID]
+    note: Mapped[str | None]
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["school_id", "part_id"], ["inventory_parts.school_id", "inventory_parts.id"]
+        ),
+        ForeignKeyConstraint(
+            ["school_id", "work_order_id"], ["work_orders.school_id", "work_orders.id"]
+        ),
+        member_fk("actor_member_id"),
+    )
+
+
+class VehicleExpense(Tenant, Base):
+    __tablename__ = "vehicle_expenses"
+    vehicle_id: Mapped[UUID]
+    category: Mapped[str]
+    amount_paise: Mapped[int]
+    fuel_type: Mapped[str | None]
+    fuel_quantity_ml: Mapped[int | None]
+    odometer_km: Mapped[int | None]
+    maintenance_record_id: Mapped[UUID | None] = col(
+        ForeignKey("maintenance_records.id")
+    )
+    work_order_id: Mapped[UUID | None] = col(ForeignKey("work_orders.id"))
+    recorded_by_member_id: Mapped[UUID]
+    occurred_at: Mapped[datetime] = col(server_default=func.now())
+    notes: Mapped[str | None]
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["school_id", "vehicle_id"], ["vehicles.school_id", "vehicles.id"]
+        ),
+        member_fk("recorded_by_member_id"),
+        CheckConstraint("amount_paise >= 0"),
+    )
+
+
+class ChallanRecord(Tenant, Base):
+    __tablename__ = "challan_records"
+    vehicle_id: Mapped[UUID | None]
+    registration_number: Mapped[str]
+    challan_number: Mapped[str]
+    violation_timestamp: Mapped[datetime | None]
+    violation_location: Mapped[str | None]
+    offence_description: Mapped[str]
+    amount_paise: Mapped[int] = col(default=0, server_default="0")
+    external_status: Mapped[str] = col(default="PENDING", server_default="PENDING")
+    investigation_status: Mapped[str] = col(
+        default="PENDING_REVIEW", server_default="PENDING_REVIEW"
+    )
+    assigned_member_id: Mapped[UUID | None]
+    source_type: Mapped[str] = col(
+        default="MANUAL_ENTRY", server_default="MANUAL_ENTRY"
+    )
+    synthetic: Mapped[bool] = col(default=False, server_default="false")
+    notes: Mapped[str | None]
+    __table_args__ = (
+        UniqueConstraint("school_id", "challan_number"),
+        ForeignKeyConstraint(
+            ["school_id", "vehicle_id"], ["vehicles.school_id", "vehicles.id"]
+        ),
+        member_fk("assigned_member_id"),
+        CheckConstraint("amount_paise >= 0"),
+    )
+
+
+class ResourceDomainEvent(Tenant, Base):
+    __tablename__ = "resource_domain_events"
+    event_type: Mapped[str]
+    resource_type: Mapped[str]
+    resource_id: Mapped[UUID]
+    payload: Mapped[dict] = col(JSON, default=dict)

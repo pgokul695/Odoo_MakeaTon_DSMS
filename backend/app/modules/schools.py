@@ -787,6 +787,9 @@ def list_instructors(db: DB, m: Member):
             "service_areas": inst.service_areas or [],
             "licence_number": inst.licence_number,
             "licence_expiry": inst.licence_expiry,
+            "licence_review_status": inst.licence_review_status,
+            "licence_source_type": inst.licence_source_type,
+            "gender": inst.gender,
             "notes": inst.notes,
         }
         for inst, _, u in rows
@@ -801,6 +804,15 @@ class InstructorProfileUpdate(BaseModel):
     vehicle_categories: list[str] | None = Field(None, max_length=10)
     licence_number: str | None = Field(None, max_length=40)
     licence_expiry: date | None = None
+    licence_review_status: Literal["unreviewed", "reviewed", "rejected"] | None = None
+    licence_source_type: Literal[
+        "MANUAL_ENTRY",
+        "PDF_TEXT_EXTRACTION",
+        "OCR_EXTRACTION",
+        "USER_DOCUMENT",
+        "MOCK_MORTH",
+    ] | None = None
+    gender: Literal["female", "male", "non_binary", "prefer_not_to_say"] | None = None
     working_days: list[str] | None = Field(None, max_length=7)
     preferred_shifts: list[str] | None = Field(None, max_length=5)
     service_areas: list[str] | None = Field(None, max_length=20)
@@ -816,7 +828,7 @@ def update_instructor(
     actor: Actor,
 ):
     r = roles(db, m)
-    require(mid == m.id or (r & {"owner", "admin"}), 403, "Access denied")
+    require(mid == m.id or (r & {"owner", "admin", "office"}), 403, "Access denied")
     inst = db.scalar(
         select(Instructor).filter_by(school_id=m.school_id, member_id=mid)
     )

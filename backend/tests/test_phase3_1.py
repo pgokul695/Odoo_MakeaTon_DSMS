@@ -15,9 +15,9 @@ def test_members_paged_sort_filter_and_group_counts(client, db):
     )
     assert res.status_code == 200
     data = res.json()
-    assert data["total"] == 4  # isha, rahul, arya, dev
+    assert data["total"] == 12  # 10 instructors + arya, dev
     assert len(data["items"]) == 2
-    assert data["group_counts"] == {"instructor": 2, "student": 2}
+    assert data["group_counts"] == {"instructor": 10, "student": 2}
     assert "last_login" in data["items"][0]
 
     # Search by email/name

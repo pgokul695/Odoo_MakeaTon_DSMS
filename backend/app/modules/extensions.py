@@ -10,7 +10,7 @@ from app.core.config import settings
 from app.core.extensions import get_extension, list_extensions
 from app.core.permissions import Actor, Manager, Member, roles
 from app.core.security import audit, lock, require
-from app.db.models import Membership, Role, SchoolExtension
+from app.db.models import Membership, Role, SchoolExtension, WorkOrder
 from app.db.session import DB
 from app.modules.notifications import notify
 
@@ -104,6 +104,27 @@ def update_extension(
                 f"Requires extension '{dep}' to be enabled first.",
             )
     else:
+        if extension_id == "garage":
+            active_wo = db.scalar(
+                select(WorkOrder.id).filter(
+                    WorkOrder.school_id == sid,
+                    WorkOrder.status.in_(
+                        [
+                            "OPEN",
+                            "ASSIGNED",
+                            "IN_PROGRESS",
+                            "WAITING_FOR_PARTS",
+                            "REPAIR_COMPLETED",
+                            "AWAITING_INSPECTION",
+                        ]
+                    ),
+                )
+            )
+            require(
+                active_wo is None,
+                409,
+                "Cannot disable Garage extension while open or active work orders exist.",
+            )
         for other_id, other_row in saved.items():
             if other_id != extension_id and other_row.enabled:
                 other_def = get_extension(other_id, include_test_only=include_test)

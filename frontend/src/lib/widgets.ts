@@ -77,6 +77,33 @@ export const WIDGET_REGISTRY: WidgetDefinition[] = [
     optional: true,
   },
   {
+    id: "fleet_overview",
+    title: "Fleet & compliance",
+    description: "Operational vehicles, restrictions, and expiring documents.",
+    defaultSize: "compact",
+    requiredPermissions: ["fleet.read"],
+    requiredCapabilities: ["core.fleet"],
+    optional: true,
+  },
+  {
+    id: "availability_overview",
+    title: "Instructor availability",
+    description: "Active instructors, shifts, and pending leave reviews.",
+    defaultSize: "compact",
+    requiredPermissions: ["availability.read"],
+    requiredCapabilities: ["core.availability"],
+    optional: true,
+  },
+  {
+    id: "garage_overview",
+    title: "Garage & work orders",
+    description: "Open repair jobs, post-repair inspections, and low-stock parts.",
+    defaultSize: "compact",
+    requiredPermissions: ["garage.read"],
+    requiredCapabilities: ["garage.work_orders"],
+    optional: true,
+  },
+  {
     id: "user_management_summary",
     title: "School directory",
     description: "Live member and open invitation counts.",
@@ -137,6 +164,9 @@ export function getDefaultWidgetOrder(
     preset = [
       "quick_links",
       "action_centre",
+      "fleet_overview",
+      "garage_overview",
+      "availability_overview",
       "crm_overview",
       "enrollment_overview",
       "documents_overview",
@@ -147,14 +177,26 @@ export function getDefaultWidgetOrder(
     preset = [
       "quick_links",
       "action_centre",
+      "fleet_overview",
+      "availability_overview",
       "crm_overview",
       "enrollment_overview",
       "documents_overview",
       "notifications_summary",
     ];
+  } else if (roles.has("mechanic") || roles.has("garage_manager")) {
+    preset = [
+      "quick_links",
+      "garage_overview",
+      "fleet_overview",
+      "action_centre",
+      "notifications_summary",
+    ];
   } else if (roles.has("instructor")) {
     preset = [
       "quick_links",
+      "availability_overview",
+      "fleet_overview",
       "linked_learners",
       "referral_overview",
       "action_centre",

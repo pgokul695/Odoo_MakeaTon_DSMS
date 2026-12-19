@@ -5,7 +5,7 @@ from fastapi import Depends
 from sqlalchemy import select
 
 from app.core.security import audit, current, require
-from app.db.models import Guardian, Instructor, Learner, Membership, Role, User
+from app.db.models import Guardian, Instructor, Learner, Membership, Role, SchoolExtension, User
 from app.db.session import DB
 
 Actor = Annotated[User, Depends(current)]
@@ -24,7 +24,17 @@ def roles(db, m):
 
 
 def can_grant(db, m):
-    return set().union(*(grants.get(r, set()) for r in roles(db, m)))
+    member_roles = roles(db, m)
+    allowed = set().union(*(grants.get(r, set()) for r in member_roles))
+    if member_roles & {"owner", "admin"}:
+        garage_enabled = db.scalar(
+            select(SchoolExtension.id).filter_by(
+                school_id=m.school_id, extension_id="garage", enabled=True
+            )
+        )
+        if garage_enabled:
+            allowed |= {"mechanic", "garage_manager"}
+    return allowed
 
 
 def member(db, sid, mid):

@@ -12,13 +12,17 @@ from app.core.config import settings
 from app.core.security import correlation
 from app.modules import (
     auth,
+    availability,
     courses,
     crm,
     documents,
     enrollments,
     extensions,
+    fleet,
+    garage,
     notifications,
     referrals,
+    scheduling_prep,
     schools,
     search,
     transport,
@@ -39,6 +43,10 @@ for router in [
     enrollments.router,
     documents.router,
     transport.router,
+    availability.router,
+    fleet.router,
+    garage.router,
+    scheduling_prep.router,
 ]:
     app.include_router(router, prefix="/api/v1")
 
