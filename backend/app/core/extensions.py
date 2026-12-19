@@ -78,8 +78,9 @@ EXTENSIONS: dict[str, ExtensionDefinition] = {
         id="multi_branch",
         name="Multi-Branch Operations",
         description="Cross-branch scheduling, fleet transfers, and consolidated reporting.",
-        status="planned",
+        status="available",
         capabilities=("school.multi_branch",),
+        permissions=("branches.read", "branches.manage"),
     ),
     "accounting_advanced": ExtensionDefinition(
         id="accounting_advanced",

@@ -24,6 +24,7 @@ from app.modules import (
     analytics,
     auth,
     availability,
+    branches,
     compensation,
     courses,
     crm,
@@ -55,6 +56,7 @@ app = FastAPI(title=settings.app_name)
 for router in [
     auth.router,
     schools.router,
+    branches.router,
     workspace.router,
     search.router,
     notifications.router,

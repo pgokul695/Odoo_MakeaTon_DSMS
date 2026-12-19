@@ -83,6 +83,7 @@ class Profile(Tenant):
 
 class Instructor(Profile, Base):
     __tablename__ = "instructors"
+    branch_id: Mapped[UUID | None]
     phone: Mapped[str | None]
     engagement_status: Mapped[str] = col(default="active", server_default="active")
     vehicle_categories: Mapped[list] = col(JSON, default=list)
@@ -250,6 +251,7 @@ class Preference(Base):
 class WorkspacePreference(Tenant, Base):
     __tablename__ = "workspace_preferences"
     member_id: Mapped[UUID]
+    selected_branch_id: Mapped[UUID | None]
     pinned_actions: Mapped[list | None] = col(JSON, default=None)
     widget_order: Mapped[list | None] = col(JSON, default=None)
     hidden_widgets: Mapped[list] = col(JSON, default=list)
@@ -330,6 +332,7 @@ class Course(Tenant, Base):
 
 class Enquiry(Tenant, Base):
     __tablename__ = "enquiries"
+    branch_id: Mapped[UUID | None]
     enquiry_code: Mapped[str]
     name: Mapped[str]
     phone: Mapped[str | None]
@@ -442,6 +445,7 @@ class TrialRequest(Tenant, Base):
 
 class Enrollment(Tenant, Base):
     __tablename__ = "enrollments"
+    branch_id: Mapped[UUID | None]
     enrollment_code: Mapped[str]
     learner_id: Mapped[UUID]
     enquiry_id: Mapped[UUID | None]
@@ -753,6 +757,7 @@ class InstructorAvailabilityException(Tenant, Base):
 
 class Vehicle(Tenant, Base):
     __tablename__ = "vehicles"
+    branch_id: Mapped[UUID | None]
     fleet_code: Mapped[str]
     registration_number: Mapped[str]
     manufacturer: Mapped[str]
@@ -976,6 +981,7 @@ class InventoryMovement(Tenant, Base):
 
 class VehicleExpense(Tenant, Base):
     __tablename__ = "vehicle_expenses"
+    branch_id: Mapped[UUID | None]
     vehicle_id: Mapped[UUID]
     category: Mapped[str]
     amount_paise: Mapped[int]
@@ -1068,6 +1074,7 @@ class TravelMatrixCache(Base):
 
 class ScheduledLesson(Tenant, Base):
     __tablename__ = "scheduled_lessons"
+    branch_id: Mapped[UUID | None]
     lesson_code: Mapped[str]
     activity_type: Mapped[str]
     booking_source: Mapped[str] = col(default="office", server_default="office")
@@ -1281,6 +1288,7 @@ class SchoolBillingConfig(Tenant, Base):
 
 class Invoice(Tenant, Base):
     __tablename__ = "invoices"
+    branch_id: Mapped[UUID | None]
     invoice_number: Mapped[str]
     learner_id: Mapped[UUID]
     enrollment_id: Mapped[UUID | None]
@@ -1367,6 +1375,7 @@ class PaymentAttempt(Tenant, Base):
 
 class Payment(Tenant, Base):
     __tablename__ = "payments"
+    branch_id: Mapped[UUID | None]
     receipt_number: Mapped[str]
     learner_id: Mapped[UUID]
     invoice_id: Mapped[UUID | None]
@@ -2000,6 +2009,7 @@ class LearnerFeedback(Tenant, Base):
 
 class InterestForm(Tenant, Base):
     __tablename__ = "interest_forms"
+    branch_id: Mapped[UUID | None]
     slug: Mapped[str]
     title: Mapped[str]
     introduction: Mapped[str | None]
@@ -2187,4 +2197,67 @@ class PayrollLineItem(Tenant, Base):
             ["school_id", "run_id"], ["payroll_runs.school_id", "payroll_runs.id"]
         ),
         member_fk("member_id"),
+    )
+
+
+class Branch(Tenant, Base):
+    __tablename__ = "branches"
+    code: Mapped[str]
+    name: Mapped[str]
+    is_primary: Mapped[bool] = col(default=False, server_default="false")
+    address: Mapped[str | None]
+    lat: Mapped[float | None]
+    lon: Mapped[float | None]
+    phone: Mapped[str | None]
+    email: Mapped[str | None]
+    operating_hours: Mapped[dict] = col(JSON, default=dict)
+    service_areas: Mapped[list] = col(JSON, default=list)
+    available_categories: Mapped[list] = col(
+        JSON, default=lambda: ["car", "two_wheeler"]
+    )
+    manager_member_id: Mapped[UUID | None]
+    active: Mapped[bool] = col(default=True, server_default="true")
+    __table_args__ = (
+        UniqueConstraint("school_id", "id"),
+        UniqueConstraint("school_id", "code"),
+        member_fk("manager_member_id"),
+    )
+
+
+class BranchMembership(Tenant, Base):
+    __tablename__ = "branch_memberships"
+    branch_id: Mapped[UUID]
+    member_id: Mapped[UUID]
+    is_primary: Mapped[bool] = col(default=False, server_default="false")
+    branch_role: Mapped[str] = col(default="office", server_default="office")
+    active: Mapped[bool] = col(default=True, server_default="true")
+    __table_args__ = (
+        UniqueConstraint("school_id", "branch_id", "member_id"),
+        ForeignKeyConstraint(
+            ["school_id", "branch_id"], ["branches.school_id", "branches.id"]
+        ),
+        member_fk("member_id"),
+    )
+
+
+class VehicleBranchTransfer(Tenant, Base):
+    __tablename__ = "vehicle_branch_transfers"
+    vehicle_id: Mapped[UUID]
+    from_branch_id: Mapped[UUID | None]
+    to_branch_id: Mapped[UUID]
+    transferred_by_member_id: Mapped[UUID]
+    odometer_km: Mapped[int | None]
+    status: Mapped[str] = col(default="COMPLETED", server_default="COMPLETED")
+    notes: Mapped[str | None]
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["school_id", "vehicle_id"], ["vehicles.school_id", "vehicles.id"]
+        ),
+        ForeignKeyConstraint(
+            ["school_id", "from_branch_id"], ["branches.school_id", "branches.id"]
+        ),
+        ForeignKeyConstraint(
+            ["school_id", "to_branch_id"], ["branches.school_id", "branches.id"]
+        ),
+        member_fk("transferred_by_member_id"),
     )

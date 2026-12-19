@@ -40,6 +40,7 @@ export type WorkspacePreferences = {
   default_destination: string | null;
   recent_destinations: RecentDestination[];
   users_view_prefs?: UsersViewPrefs | null;
+  selected_branch_id?: string | null;
 };
 export type ActiveSchoolContext = {
   id: string;
@@ -51,6 +52,7 @@ export type ActiveSchoolContext = {
   permissions: string[];
   capabilities: string[];
   enabled_extensions: string[];
+  branches?: Array<{ id: string; code: string; name: string; is_primary: boolean }>;
 };
 export type WorkspaceContext = {
   user: { id: string; name: string; email: string };
