@@ -1,5 +1,7 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import { api } from "../../../lib/api";
 import {
   ArrowDown,
   ArrowUp,
@@ -59,9 +61,36 @@ export default function DashboardPage() {
   const [draftOrder, setDraftOrder] = useState<string[]>([]);
   const [draftHidden, setDraftHidden] = useState<string[]>([]);
   const [draftSizes, setDraftSizes] = useState<Record<string, WidgetSize>>({});
+  const [onboarding, setOnboarding] = useState<{
+    school_id: string;
+    dismissed: boolean;
+    completed_count: number;
+    total_count: number;
+  } | null>(null);
 
   const school = workspace?.active_school;
   const prefs = workspace?.workspace_preferences;
+  const isOwnerOrAdmin = Boolean(
+    school?.roles.includes("owner") || school?.roles.includes("admin"),
+  );
+
+  useEffect(() => {
+    if (!school?.id || !isOwnerOrAdmin) return;
+    let live = true;
+    api<{
+      school_id: string;
+      dismissed: boolean;
+      completed_count: number;
+      total_count: number;
+    }>(`/schools/${school.id}/onboarding`)
+      .then((res) => {
+        if (live) setOnboarding(res);
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [school?.id, isOwnerOrAdmin]);
 
   const authorized = useMemo(
     () => (school ? getAuthorizedWidgets(school) : []),
@@ -261,6 +290,44 @@ export default function DashboardPage() {
 
   return (
     <div className="grid gap-6 min-w-0">
+      {onboarding &&
+        onboarding.school_id === school.id &&
+        isOwnerOrAdmin &&
+        !onboarding.dismissed &&
+        onboarding.completed_count < onboarding.total_count && (
+          <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-primary/30 bg-primary/5 p-4">
+            <div>
+              <p className="text-sm font-semibold text-foreground">
+                Finish setting up {school.name} ({onboarding.completed_count} of{" "}
+                {onboarding.total_count} steps completed)
+              </p>
+              <p className="text-xs text-muted mt-0.5">
+                Configure operating hours, courses, instructors, fleet vehicles, and payment options in any order.
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              <Link href="/onboarding" className="btn-primary text-xs">
+                Continue setup
+              </Link>
+              <button
+                type="button"
+                className="btn-secondary text-xs"
+                onClick={async () => {
+                  await api(
+                    `/schools/${school.id}/onboarding`,
+                    { dismissed: true },
+                    "PATCH",
+                  );
+                  setOnboarding((prev) =>
+                    prev ? { ...prev, dismissed: true } : prev,
+                  );
+                }}
+              >
+                Dismiss
+              </button>
+            </div>
+          </div>
+        )}
       <div className="flex flex-wrap items-end justify-between gap-3 border-b border-border pb-4 min-w-0">
         <div className="min-w-0">
           <h1>Hello, {workspace.user.name}</h1>

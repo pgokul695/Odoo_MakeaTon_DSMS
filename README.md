@@ -85,6 +85,7 @@ FirstGear unifies these operational lifecycles in a single modular monolith with
 ## 3. Key Capabilities
 
 ### Admissions and CRM
+- Self-service driving school registration (`/register-school`) with email verification, transactional tenant/primary-branch initialization, and an interactive setup checklist (`/onboarding`).
 - Public expression-of-interest forms (`/interest/[schoolSlug]/[formSlug]`) with QR code sharing and anonymous submission.
 - Enquiry management (`/enquiries`, `/enquiries/[id]`) across lifecycle stages (`NEW` through `CONVERTED` / `CLOSED`).
 - Follow-up scheduling and overdue tracking.
@@ -421,6 +422,7 @@ Endpoints:
 | `DATABASE_URL` | Yes | `postgresql+psycopg://...` | PostgreSQL connection string (`backend/.env`) |
 | `JWT_SECRET_KEY` | Yes | 64-char hex (`openssl rand -hex 32`) | JWT session signing key |
 | `APP_ENV` | Yes | `development` | `development`, `test`, `staging`, or `production` |
+| `ALLOW_PUBLIC_SCHOOL_REGISTRATION` | No | `true` | Enable or disable public `/register-school` onboarding |
 | `FRONTEND_URL` | Yes | `http://localhost:3000` | Trusted browser origin (no trailing slash) |
 | `TRUSTED_ORIGINS_CSV` | No | `""` | Additional comma-separated trusted origins |
 | `EMAIL_PROVIDER` | Yes | `development` | `development` (`.outbox/`), `test`, or `resend` |
@@ -508,7 +510,7 @@ See [testing.md](docs/testing.md) and [performance-results.md](docs/performance-
 ## 16. Known Limitations
 
 - **Synthetic Government Service**: `services/mock-morth` serves synthetic VAHAN, SARATHI and eChallan data; official NAPIX/RTO connectivity is not enabled.
-- **Payment Gateway**: Verified in Razorpay Test Mode; live merchant settlement requires production Razorpay credentials and KYC approval.
+- **Payment Gateway**: Verified in Razorpay Test Mode using a platform-wide Razorpay configuration; newly registered schools default to `online_payments_enabled=False` so they do not silently route payments into another school's merchant account (manual/offline payment recording remains available). Live merchant settlement requires production Razorpay credentials and KYC approval.
 - **Routing & OCR Dependencies**: Live road-network routing requires a self-hosted OSRM instance (`OSRM_BASE_URL`); otherwise approximate geographic circuity is used. Image OCR requires `tesseract-ocr` installed on the host.
 - **Platform Support**: Responsive web application only; native iOS and Android applications are not implemented.
 - **Statutory Scope**: Accounting and payroll modules support operational tracking and double-entry reconciliation, not statutory GST e-filing or automated bank salary disbursements.
