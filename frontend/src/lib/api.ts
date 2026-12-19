@@ -148,6 +148,53 @@ export class ApiError extends Error {
     super(message);
   }
 }
+const SAFE_RETURN_RE =
+  /^\/(dashboard|users|learners|instructors|enquiries|enrollments|courses|availability|schedule|finance|learning|licences|fleet|route-preview|garage|referrals|documents|transport|notifications|reports|settings)(\?[^#]*)?$/;
+
+export function sanitizeReturnPath(raw: string | null | undefined): string {
+  if (!raw || !SAFE_RETURN_RE.test(raw)) return "/dashboard";
+  return raw;
+}
+
+function isPublicRoute(pathname: string): boolean {
+  return (
+    pathname === "/" ||
+    pathname.startsWith("/login") ||
+    pathname.startsWith("/register") ||
+    pathname.startsWith("/forgot-password") ||
+    pathname.startsWith("/reset-password") ||
+    pathname.startsWith("/verify-email") ||
+    pathname.startsWith("/accept-invite")
+  );
+}
+
+let sessionInvalidating = false;
+
+export function broadcastAuthEvent(type: "session_expired" | "logout") {
+  if (typeof window === "undefined") return;
+  try {
+    if (typeof BroadcastChannel !== "undefined") {
+      const ch = new BroadcastChannel("firstgear_auth");
+      ch.postMessage({ type, ts: Date.now() });
+      ch.close();
+    }
+    localStorage.setItem("firstgear_auth_event", JSON.stringify({ type, ts: Date.now() }));
+  } catch {}
+}
+
+function handleSessionExpired() {
+  if (typeof window === "undefined" || sessionInvalidating) return;
+  if (isPublicRoute(location.pathname)) return;
+  sessionInvalidating = true;
+  broadcastAuthEvent("session_expired");
+  window.dispatchEvent(new CustomEvent("firstgear:session-expired"));
+  const candidate = location.pathname + location.search;
+  const nextParam = SAFE_RETURN_RE.test(candidate)
+    ? "&next=" + encodeURIComponent(candidate)
+    : "";
+  location.replace("/login?expired=1" + nextParam);
+}
+
 export async function api<T = unknown>(
   path: string,
   data?: object,
@@ -180,26 +227,9 @@ export async function api<T = unknown>(
   const result = await response.json().catch(() => null);
   if (!response.ok || !result) {
     const status = response.status;
-    if (
-      status === 401 &&
-      [
-        "/dashboard",
-        "/users",
-        "/learners",
-        "/instructors",
-        "/enquiries",
-        "/enrollments",
-        "/courses",
-        "/referrals",
-        "/documents",
-        "/transport",
-        "/notifications",
-        "/settings",
-        "/settings/extensions",
-        "/select-school",
-      ].includes(location.pathname)
-    )
-      location.replace("/login?expired=1");
+    if (status === 401 && !path.startsWith("/auth/login") && !path.startsWith("/auth/logout")) {
+      handleSessionExpired();
+    }
     const detail = result?.detail;
     const fields = result?.fields?.join(", ");
     const message =

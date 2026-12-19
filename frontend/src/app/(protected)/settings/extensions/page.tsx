@@ -2,16 +2,53 @@
 import { useCallback, useEffect, useState } from "react";
 import { Blocks } from "lucide-react";
 import { useWorkspace } from "../../../../components/WorkspaceContext";
+import { StatusBadge } from "../../../../components/ui/StatusBadge";
 import {
   ExtensionInfo,
   fetchSchoolExtensions,
   updateSchoolExtension,
 } from "../../../../lib/api";
 
+const DEBUG_UI = process.env.NEXT_PUBLIC_APP_DEBUG_UI === "true";
+
+const CAPABILITY_LABELS: Record<string, string> = {
+  "core.auth": "Account security",
+  "core.workspace": "Workspace layout",
+  "core.search": "Global search",
+  "core.notifications": "Notifications & alerts",
+  "core.members": "School user directory",
+  "core.learners": "Learner profiles",
+  "core.instructors": "Instructor profiles",
+  "core.guardians": "Parent & guardian access",
+  "core.crm": "Enquiry management",
+  "core.referrals": "Referral tracking",
+  "core.courses": "Course catalogue",
+  "core.enrollments": "Enrollments",
+  "core.documents": "Document review",
+  "core.transport": "Transport lookups",
+  "core.availability": "Instructor availability",
+  "core.fleet": "Fleet management",
+  "core.routing_optimization": "Route planning",
+  "core.scheduling": "Lesson scheduling",
+  "core.finance": "Finance & payments",
+  "core.learning": "Learning & assessments",
+  "core.licences": "Licence management",
+  "core.analytics": "Business reports",
+  "garage.work_orders": "Repair work orders",
+  "garage.parts_inventory": "Spare parts inventory",
+  "garage.inspections": "Post-repair safety inspections",
+};
+
+function labelCapability(cap: string): string {
+  return CAPABILITY_LABELS[cap] ?? cap.replace(/[._]/g, " ");
+}
+
 export default function ExtensionsPage() {
   const { workspace, reload } = useWorkspace();
   const school = workspace?.active_school;
   const [extensions, setExtensions] = useState<ExtensionInfo[] | null>(null);
+  const [showPlanned, setShowPlanned] = useState(false);
+  const [showDetails, setShowDetails] = useState(false);
   const [error, setError] = useState("");
   const [busyId, setBusyId] = useState<string | null>(null);
 
@@ -67,35 +104,59 @@ export default function ExtensionsPage() {
     }
   }
 
+  const availableExts = (extensions ?? []).filter((e) => e.status === "available");
+  const plannedExts = (extensions ?? []).filter((e) => e.status === "planned");
+
   return (
     <div className="grid gap-6">
-      <div>
-        <h1>Extensions & capabilities</h1>
-        <p className="text-sm text-muted mt-1">
-          Optional first-party business modules for {school.name}. Planned
-          extensions remain unavailable until their operational backend modules
-          are implemented.
-        </p>
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1>Extensions</h1>
+          <p className="text-sm text-muted mt-1">
+            Optional modules and active school features for {school.name}.
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            className="btn-secondary"
+            onClick={() => setShowDetails((v) => !v)}
+          >
+            {showDetails ? "Hide active features" : "View active features"}
+          </button>
+          {plannedExts.length > 0 && (
+            <button
+              type="button"
+              className="btn-quiet"
+              onClick={() => setShowPlanned((v) => !v)}
+            >
+              {showPlanned ? "Hide upcoming" : `Upcoming (${plannedExts.length})`}
+            </button>
+          )}
+        </div>
       </div>
 
       {error && <p role="alert">{error}</p>}
 
-      <section className="panel grid gap-3">
-        <h2>Active school capabilities</h2>
-        <div className="flex flex-wrap gap-2">
-          {school.capabilities.map((cap) => (
-            <span key={cap} className="badge">
-              {cap}
-            </span>
-          ))}
-        </div>
-      </section>
+      {showDetails && (
+        <section className="panel grid gap-3">
+          <h2>Active features</h2>
+          <div className="flex flex-wrap gap-2">
+            {school.capabilities.map((cap) => (
+              <span key={cap} className="badge">
+                {labelCapability(cap)}
+                {DEBUG_UI && canManage ? ` (${cap})` : ""}
+              </span>
+            ))}
+          </div>
+        </section>
+      )}
 
       <section className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {extensions === null ? (
-          <p className="text-sm text-muted">Loading extension catalog…</p>
+          <p className="text-sm text-muted">Loading extensions…</p>
         ) : (
-          extensions.map((ext) => (
+          (showPlanned ? [...availableExts, ...plannedExts] : availableExts).map((ext) => (
             <article key={ext.id} className="panel grid gap-3 content-between">
               <div className="grid gap-2">
                 <div className="flex items-start justify-between gap-2">
@@ -103,21 +164,10 @@ export default function ExtensionsPage() {
                     <Blocks size={18} className="text-primary shrink-0" />
                     <h3 className="text-base">{ext.name}</h3>
                   </div>
-                  <span
-                    className={
-                      ext.enabled
-                        ? "badge"
-                        : ext.status === "planned"
-                          ? "badge off"
-                          : "badge"
-                    }
-                  >
-                    {ext.enabled
-                      ? "Enabled"
-                      : ext.status === "planned"
-                        ? "Planned"
-                        : "Available"}
-                  </span>
+                  <StatusBadge
+                    status={ext.enabled ? "ACTIVE" : ext.status === "planned" ? "DRAFT" : "ISSUED"}
+                    label={ext.enabled ? "Enabled" : ext.status === "planned" ? "Upcoming" : "Available"}
+                  />
                 </div>
                 <p className="text-sm text-muted">{ext.description}</p>
                 {ext.responsibility_contract && (
@@ -129,22 +179,20 @@ export default function ExtensionsPage() {
 
               <div className="flex items-center justify-between gap-2 pt-2 border-t border-border">
                 <span className="text-xs text-muted">
-                  {ext.capabilities.length} capabilities
+                  {ext.capabilities.map(labelCapability).join(", ") || "Module"}
                 </span>
                 {ext.status === "available" && canManage ? (
                   <button
                     type="button"
                     disabled={busyId === ext.id}
-                    className="action min-h-11 px-3"
+                    className={ext.enabled ? "btn-secondary" : "btn-primary"}
                     onClick={() => toggleExtension(ext)}
                   >
                     {ext.enabled ? "Disable" : "Enable"}
                   </button>
                 ) : (
                   <span className="text-xs text-muted">
-                    {ext.status === "planned"
-                      ? "Not yet implemented"
-                      : "Read-only"}
+                    {ext.status === "planned" ? "Unavailable" : "Read-only"}
                   </span>
                 )}
               </div>

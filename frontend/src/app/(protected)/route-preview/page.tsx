@@ -90,6 +90,10 @@ export default function RoutePreviewPage() {
   const school = workspace?.active_school;
 
   const [solver, setSolver] = useState<"ortools_gls" | "greedy" | "naive">("ortools_gls");
+  const [goal, setGoal] = useState<"deadhead" | "stability" | "balance" | "coverage">("deadhead");
+  const [showAdvanced, setShowAdvanced] = useState(
+    process.env.NEXT_PUBLIC_APP_DEBUG_UI === "true",
+  );
   const [fleetMode, setFleetMode] = useState<"school" | "synthetic">("school");
   const [syntheticFleetSize, setSyntheticFleetSize] = useState(6);
   const [timeLimitMs, setTimeLimitMs] = useState(1500);
@@ -172,30 +176,39 @@ export default function RoutePreviewPage() {
         <div>
           <div className="flex items-center gap-2">
             <h1 className="text-2xl font-bold tracking-tight flex items-center gap-2">
-              <Route size={22} /> Fleet Route Optimization Preview
+              <Route size={22} /> Route planning
             </h1>
-            <span className="badge">Candidate preview only</span>
+            <span className="badge">Preview only</span>
           </div>
           <p className="text-sm text-muted mt-0.5">
-            Evaluates VRPTW deadhead reduction without modifying confirmed bookings or entitlements.
+            Plan efficient vehicle routes and reduce empty travel between lessons.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
           <button
             type="button"
-            className="btn-secondary inline-flex items-center gap-1.5"
-            disabled={busy}
-            onClick={() => void runBenchmarks()}
+            className="btn-quiet"
+            onClick={() => setShowAdvanced((v) => !v)}
           >
-            <BarChart3 size={15} /> Run benchmarks
+            {showAdvanced ? "Hide advanced" : "Advanced"}
           </button>
+          {showAdvanced && (
+            <button
+              type="button"
+              className="btn-secondary inline-flex items-center gap-1.5"
+              disabled={busy}
+              onClick={() => void runBenchmarks()}
+            >
+              <BarChart3 size={15} /> Run benchmarks
+            </button>
+          )}
           <button
             type="button"
             className="btn-primary inline-flex items-center gap-1.5"
             disabled={busy}
             onClick={() => void runPreview()}
           >
-            <Play size={15} /> {busy ? "Solving…" : "Run optimization"}
+            <Play size={15} /> {busy ? "Planning…" : "Generate improved plan"}
           </button>
         </div>
       </div>
@@ -208,38 +221,59 @@ export default function RoutePreviewPage() {
 
       <div className="panel flex flex-wrap items-center gap-3">
         <label className="grid gap-1 text-xs">
-          <span>Solver</span>
-          <select value={solver} onChange={(e) => setSolver(e.target.value as typeof solver)} className="w-auto">
-            <option value="ortools_gls">OR-Tools (Guided Local Search)</option>
-            <option value="greedy">Greedy Feasible Insertion</option>
-            <option value="naive">Naive Chronological Baseline</option>
+          <span>Optimization goal</span>
+          <select
+            value={goal}
+            onChange={(e) => {
+              const g = e.target.value as typeof goal;
+              setGoal(g);
+              setSolver(g === "coverage" ? "greedy" : "ortools_gls");
+            }}
+            className="w-auto"
+          >
+            <option value="deadhead">Reduce unnecessary driving</option>
+            <option value="stability">Minimize changes to existing bookings</option>
+            <option value="balance">Balance instructor workloads</option>
+            <option value="coverage">Prioritize serving requested lessons</option>
           </select>
         </label>
-        <label className="grid gap-1 text-xs">
-          <span>Workload source</span>
-          <select value={fleetMode} onChange={(e) => setFleetMode(e.target.value as typeof fleetMode)} className="w-auto">
-            <option value="school">Current School Fleet</option>
-            <option value="synthetic">Synthetic Scale Test</option>
-          </select>
-        </label>
-        {fleetMode === "synthetic" && (
-          <label className="grid gap-1 text-xs">
-            <span>Fleet size</span>
-            <select value={syntheticFleetSize} onChange={(e) => setSyntheticFleetSize(Number(e.target.value))} className="w-auto">
-              {[1, 3, 6, 18, 50].map((n) => (
-                <option key={n} value={n}>{n} vehicles</option>
-              ))}
-            </select>
-          </label>
+        {showAdvanced && (
+          <>
+            <label className="grid gap-1 text-xs">
+              <span>Solver</span>
+              <select value={solver} onChange={(e) => setSolver(e.target.value as typeof solver)} className="w-auto">
+                <option value="ortools_gls">OR-Tools (Guided Local Search)</option>
+                <option value="greedy">Greedy Feasible Insertion</option>
+                <option value="naive">Naive Chronological Baseline</option>
+              </select>
+            </label>
+            <label className="grid gap-1 text-xs">
+              <span>Workload source</span>
+              <select value={fleetMode} onChange={(e) => setFleetMode(e.target.value as typeof fleetMode)} className="w-auto">
+                <option value="school">Current School Fleet</option>
+                <option value="synthetic">Synthetic Scale Test</option>
+              </select>
+            </label>
+            {fleetMode === "synthetic" && (
+              <label className="grid gap-1 text-xs">
+                <span>Fleet size</span>
+                <select value={syntheticFleetSize} onChange={(e) => setSyntheticFleetSize(Number(e.target.value))} className="w-auto">
+                  {[1, 3, 6, 18, 50].map((n) => (
+                    <option key={n} value={n}>{n} vehicles</option>
+                  ))}
+                </select>
+              </label>
+            )}
+            <label className="grid gap-1 text-xs">
+              <span>Time budget</span>
+              <select value={timeLimitMs} onChange={(e) => setTimeLimitMs(Number(e.target.value))} className="w-auto">
+                <option value={500}>500 ms</option>
+                <option value={1500}>1500 ms</option>
+                <option value={3000}>3000 ms</option>
+              </select>
+            </label>
+          </>
         )}
-        <label className="grid gap-1 text-xs">
-          <span>Time budget</span>
-          <select value={timeLimitMs} onChange={(e) => setTimeLimitMs(Number(e.target.value))} className="w-auto">
-            <option value={500}>500 ms</option>
-            <option value={1500}>1500 ms</option>
-            <option value={3000}>3000 ms</option>
-          </select>
-        </label>
         {cand && (
           <label className="grid gap-1 text-xs ml-auto">
             <span>Filter vehicle</span>

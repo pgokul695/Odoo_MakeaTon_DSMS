@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
@@ -13,8 +13,8 @@ import {
 } from "lucide-react";
 import Brand from "../../app/brand";
 import ThemeSwitcher from "../../app/theme";
-import { api } from "../../lib/api";
-import { getAuthorizedEntries } from "../../lib/registry";
+import { api, broadcastAuthEvent } from "../../lib/api";
+import { getAuthorizedEntries, type NavGroup } from "../../lib/registry";
 import { useWorkspace } from "../WorkspaceContext";
 import { Drawer } from "../ui/Drawer";
 import { CommandPalette } from "./CommandPalette";
@@ -34,6 +34,37 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   } = useWorkspace();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [logoutError, setLogoutError] = useState("");
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>(() => {
+    if (typeof window === "undefined") {
+      return { Overview: true, People: true, Training: true, Fleet: true, Finance: true, Administration: false };
+    }
+    try {
+      const saved = localStorage.getItem("firstgear_nav_groups");
+      if (saved) return JSON.parse(saved);
+    } catch {}
+    return { Overview: true, People: true, Training: true, Fleet: true, Finance: true, Administration: false };
+  });
+
+  const activeGroup = useMemo(() => {
+    if (!workspace?.active_school) return null;
+    const entries = getAuthorizedEntries(workspace.active_school, "sidebar");
+    const match = entries.find((e) =>
+      e.href === "/dashboard"
+        ? pathname === "/dashboard"
+        : Boolean(e.href && pathname.startsWith(e.href)),
+    );
+    return match?.navGroup ?? null;
+  }, [workspace, pathname]);
+
+  function toggleGroup(group: string) {
+    setOpenGroups((prev) => {
+      const next = { ...prev, [group]: !prev[group] };
+      try {
+        localStorage.setItem("firstgear_nav_groups", JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+  }
 
   if (loading && !workspace) {
     return (
@@ -118,6 +149,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   async function signOut() {
     try {
       await api("/auth/logout", {});
+      broadcastAuthEvent("logout");
+      location.replace("/login");
       location.replace("/login");
     } catch (e) {
       setLogoutError((e as Error).message);
@@ -155,38 +188,65 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </button>
         </div>
 
-        <nav className="grid gap-1.5 mt-8">
-          {sidebarItems.map((item) => {
-            const isActive =
-              item.href === "/dashboard"
-                ? pathname === "/dashboard"
-                : Boolean(item.href && pathname.startsWith(item.href));
-            return (
-              <Link
-                key={item.id}
-                href={item.href || "/dashboard"}
-                title={collapsed ? item.label : undefined}
-                onClick={() =>
-                  item.href &&
-                  recordRecent({
-                    id: item.id,
-                    label: item.label,
-                    route: item.href,
-                  })
-                }
-                className={
-                  "flex items-center gap-3 rounded-xl px-3 min-h-11 text-sm font-semibold no-underline hover:no-underline border " +
-                  (collapsed ? "justify-center " : "") +
-                  (isActive
-                    ? "bg-[var(--card-elevated)] border-[var(--border-accent)] text-primary shadow-2xs"
-                    : "border-transparent text-muted hover:text-foreground hover:bg-[var(--card-elevated)]")
-                }
-              >
-                <RegistryIcon id={item.icon} size={20} />
-                {!collapsed && <span className="truncate">{item.label}</span>}
-              </Link>
-            );
-          })}
+        <nav className="grid gap-3 mt-6 overflow-y-auto pr-0.5">
+          {(["Overview", "People", "Training", "Fleet", "Finance", "Administration"] as NavGroup[]).map(
+            (group) => {
+              const items = sidebarItems.filter((i) => (i.navGroup ?? "Overview") === group);
+              if (items.length === 0) return null;
+              const isOpen = collapsed || openGroups[group] !== false || group === activeGroup;
+              return (
+                <div key={group} className="grid gap-1">
+                  {!collapsed && group !== "Overview" && (
+                    <button
+                      type="button"
+                      onClick={() => toggleGroup(group)}
+                      aria-expanded={isOpen}
+                      className="flex items-center justify-between px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wider text-muted hover:text-foreground"
+                    >
+                      <span>{group}</span>
+                      <ChevronDown
+                        size={13}
+                        className={`transition-transform ${isOpen ? "" : "-rotate-90"}`}
+                        aria-hidden
+                      />
+                    </button>
+                  )}
+                  {isOpen &&
+                    items.map((item) => {
+                      const isActive =
+                        item.href === "/dashboard"
+                          ? pathname === "/dashboard"
+                          : Boolean(item.href && pathname.startsWith(item.href));
+                      return (
+                        <Link
+                          key={item.id}
+                          href={item.href || "/dashboard"}
+                          title={collapsed ? item.label : undefined}
+                          onClick={() =>
+                            item.href &&
+                            recordRecent({
+                              id: item.id,
+                              label: item.label,
+                              route: item.href,
+                            })
+                          }
+                          className={
+                            "flex items-center gap-3 rounded-xl px-3 min-h-10 text-sm font-semibold no-underline hover:no-underline border " +
+                            (collapsed ? "justify-center " : "") +
+                            (isActive
+                              ? "bg-[var(--card-elevated)] border-[var(--border-accent)] text-primary shadow-2xs"
+                              : "border-transparent text-muted hover:text-foreground hover:bg-[var(--card-elevated)]")
+                          }
+                        >
+                          <RegistryIcon id={item.icon} size={18} />
+                          {!collapsed && <span className="truncate">{item.label}</span>}
+                        </Link>
+                      );
+                    })}
+                </div>
+              );
+            },
+          )}
         </nav>
       </aside>
 

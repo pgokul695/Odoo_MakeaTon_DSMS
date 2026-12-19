@@ -189,3 +189,90 @@ def test_phase9_document_review_syncs_licence_journey(client, db):
     assert lj.ll_issue_date == date(2026, 11, 1)
     assert lj.dl_earliest_eligible_date == date(2026, 12, 1)
     assert lj.stage == "LL_ISSUED"
+
+
+def test_vehicle_compatibility_and_finance_backfill(client, db):
+    from app.core.vehicle_compatibility import (
+        instructor_supports_vehicle,
+        is_vehicle_compatible,
+    )
+    from app.db.models import Course, Enrollment, SchoolBillingConfig
+
+    ok, _ = is_vehicle_compatible(
+        req_category="manual_car",
+        req_transmission=None,
+        veh_category="car",
+        veh_transmission="manual",
+    )
+    assert ok is True
+
+    ok2, reason2 = is_vehicle_compatible(
+        req_category="manual_car",
+        req_transmission=None,
+        veh_category="car",
+        veh_transmission="automatic",
+    )
+    assert ok2 is False and "manual" in (reason2 or "")
+
+    assert instructor_supports_vehicle(["automatic_car"], "car", "manual") is False
+    assert instructor_supports_vehicle(["car"], "car", "manual") is True
+
+    # Finance invoice backfill idempotency
+    school = School(name="Backfill School", slug="phase9-backfill", timezone="Asia/Kolkata")
+    db.add(school)
+    db.flush()
+    owner_u, owner_m = _setup_school_user(
+        db, email="p9.bfowner@example.com", role="owner", school=school
+    )
+    _, stud_m = _setup_school_user(
+        db, email="p9.bfstud@example.com", role="student", school=school
+    )
+    db.add(Learner(school_id=school.id, member_id=stud_m.id, display_name="BF Student"))
+    c = Course(
+        school_id=school.id,
+        code="CAR_BF",
+        name="Car Backfill",
+        description="Car Backfill Course",
+        vehicle_category="car",
+        base_price_paise=750000,
+        practical_lesson_count=20,
+        lesson_duration_minutes=45,
+    )
+    db.add(c)
+    db.flush()
+    enr = Enrollment(
+        school_id=school.id,
+        enrollment_code="ENR-BF-001",
+        learner_id=stud_m.id,
+        course_id=c.id,
+        course_snapshot={"name": "Car Backfill"},
+        agreed_price_paise=750000,
+        status="ACTIVE",
+        created_by_member_id=owner_m.id,
+    )
+    db.add(enr)
+    db.add(SchoolBillingConfig(school_id=school.id, legal_name="Backfill School"))
+    db.commit()
+
+    _login(client, "p9.bfowner@example.com")
+
+    r1 = client.post(
+        f"/api/v1/schools/{school.id}/finance/backfill-invoices",
+        headers=_csrf_headers(),
+    )
+    assert r1.status_code == 200
+    assert r1.json()["created_count"] == 1
+
+    r2 = client.post(
+        f"/api/v1/schools/{school.id}/finance/backfill-invoices",
+        headers=_csrf_headers(),
+    )
+    assert r2.status_code == 200
+    assert r2.json()["created_count"] == 0
+    assert r2.json()["skipped_count"] == 1
+
+    # Learning paged directory
+    lp = client.get(f"/api/v1/schools/{school.id}/learning/learners/paged?q=BF&page=1&page_size=25")
+    assert lp.status_code == 200
+    assert lp.json()["total"] == 1
+    assert lp.json()["items"][0]["name"] == "BF Student"

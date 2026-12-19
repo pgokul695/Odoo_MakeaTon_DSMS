@@ -383,7 +383,10 @@ function NotificationsSummaryWidget({
   useEffect(() => {
     let alive = true;
     fetchNotifications(school.id)
-      .then((res) => alive && setItems(res.items))
+      .then((res) =>
+        alive &&
+        setItems(res.items.filter((n) => !n.kind.startsWith("extension."))),
+      )
       .catch((e) => alive && setError((e as Error).message));
     return () => {
       alive = false;

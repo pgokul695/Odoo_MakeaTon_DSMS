@@ -1,7 +1,9 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
-import { CalendarClock, Check, Plus, X } from "lucide-react";
+import { CalendarClock, Check, Copy, Plus, X } from "lucide-react";
 import { useWorkspace } from "../../../components/WorkspaceContext";
+import { SearchableSelect } from "../../../components/ui/SearchableSelect";
+import { StatusBadge } from "../../../components/ui/StatusBadge";
 import { api } from "../../../lib/api";
 
 type InstructorItem = {
@@ -164,6 +166,71 @@ export default function AvailabilityPage() {
     }
   }
 
+  async function copyMondayToWeekdays() {
+    if (!school || !selectedId || !avail) return;
+    const monShifts = avail.shifts.filter((s) => s.day_of_week === 0);
+    if (monShifts.length === 0) return;
+    setBusy(true);
+    setError("");
+    try {
+      const weekendOrMon = avail.shifts.filter((s) => s.day_of_week === 0 || s.day_of_week >= 5);
+      const copied = [];
+      for (const dow of [1, 2, 3, 4]) {
+        for (const ms of monShifts) {
+          copied.push({
+            day_of_week: dow,
+            start_time: ms.start_time,
+            end_time: ms.end_time,
+            shift_label: ms.shift_label,
+          });
+        }
+      }
+      const nextShifts = [
+        ...weekendOrMon.map((s) => ({
+          day_of_week: s.day_of_week,
+          start_time: s.start_time,
+          end_time: s.end_time,
+          shift_label: s.shift_label,
+        })),
+        ...copied,
+      ];
+      await api(`/schools/${school.id}/instructors/${selectedId}/shifts`, { shifts: nextShifts });
+      await loadAvailability();
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function applyPresetToWeekdays(start: string, end: string, label: string) {
+    if (!school || !selectedId || !avail) return;
+    setBusy(true);
+    setError("");
+    try {
+      const existing = avail.shifts.map((s) => ({
+        day_of_week: s.day_of_week,
+        start_time: s.start_time,
+        end_time: s.end_time,
+        shift_label: s.shift_label,
+      }));
+      for (const dow of [0, 1, 2, 3, 4, 5]) {
+        existing.push({
+          day_of_week: dow,
+          start_time: start,
+          end_time: end,
+          shift_label: label,
+        });
+      }
+      await api(`/schools/${school.id}/instructors/${selectedId}/shifts`, { shifts: existing });
+      await loadAvailability();
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function reviewException(exId: string, approvalStatus: "APPROVED" | "REJECTED") {
     if (!school) return;
     setBusy(true);
@@ -192,18 +259,20 @@ export default function AvailabilityPage() {
             Recurring shifts, qualifications, and leave exceptions in {school.timezone}.
           </p>
         </div>
-        <select
-          value={selectedId}
-          onChange={(e) => setSelectedId(e.target.value)}
-          className="w-auto min-w-[220px]"
-          aria-label="Select instructor"
-        >
-          {instructors.map((inst) => (
-            <option key={inst.id} value={inst.id}>
-              {inst.name} ({inst.engagement_status})
-            </option>
-          ))}
-        </select>
+        <div className="min-w-[260px]">
+          <SearchableSelect
+            label="Instructor"
+            options={instructors.map((inst) => ({
+              id: inst.id,
+              label: inst.name,
+              subtitle: `${inst.engagement_status} · ${inst.vehicle_categories.join(", ") || "All categories"}`,
+            }))}
+            value={selectedId}
+            onChange={setSelectedId}
+            placeholder="Select instructor…"
+            searchPlaceholder="Search instructor…"
+          />
+        </div>
       </div>
 
       {error && (
@@ -213,24 +282,79 @@ export default function AvailabilityPage() {
       )}
 
       {avail && (
-        <div className="grid gap-5 lg:grid-cols-2">
-          <section className="panel grid gap-3 content-start">
-            <h2 className="text-base font-semibold">Recurring weekly shifts</h2>
-            <div className="grid gap-1.5">
-              {avail.shifts.map((s) => (
-                <div key={s.id} className="flex items-center justify-between text-sm py-1.5 border-b border-[var(--border)] last:border-0">
-                  <div>
-                    <span className="font-medium">{DAYS[s.day_of_week]}</span> · {s.start_time}–{s.end_time}
-                    {s.shift_label && <span className="text-xs text-muted"> ({s.shift_label})</span>}
-                  </div>
-                  {canManage && (
-                    <button type="button" className="btn-secondary text-xs px-2 py-0.5" onClick={() => void removeShift(s.id)}>
-                      Remove
-                    </button>
-                  )}
+        <div className="grid gap-5">
+          <section className="panel grid gap-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-base font-semibold">Weekly schedule</h2>
+              {canManage && (
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    disabled={busy}
+                    className="btn-secondary text-xs"
+                    onClick={() => void applyPresetToWeekdays("06:00", "10:00", "Morning")}
+                  >
+                    + Morning (Mon–Sat)
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    className="btn-secondary text-xs"
+                    onClick={() => void applyPresetToWeekdays("16:00", "20:00", "Evening")}
+                  >
+                    + Evening (Mon–Sat)
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    className="btn-quiet text-xs"
+                    onClick={() => void copyMondayToWeekdays()}
+                  >
+                    <Copy size={13} /> Copy Mon to Tue–Fri
+                  </button>
                 </div>
-              ))}
-              {avail.shifts.length === 0 && <p className="text-xs text-muted">No shifts configured.</p>}
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-7 gap-2.5">
+              {DAYS.map((dayName, idx) => {
+                const dayShifts = avail.shifts.filter((s) => s.day_of_week === idx);
+                return (
+                  <div
+                    key={dayName}
+                    className="rounded-xl border border-border bg-[var(--card-elevated)] p-3 grid gap-2 content-start min-h-28"
+                  >
+                    <div className="flex items-center justify-between border-b border-border pb-1.5">
+                      <span className="text-xs font-bold uppercase tracking-wider">{dayName}</span>
+                      {dayShifts.length === 0 && (
+                        <StatusBadge status="INACTIVE" label="Off" />
+                      )}
+                    </div>
+                    {dayShifts.map((s) => (
+                      <div
+                        key={s.id}
+                        className="rounded-lg border border-border bg-[var(--card)] p-2 text-xs grid gap-1"
+                      >
+                        <div className="font-semibold">
+                          {s.start_time}–{s.end_time}
+                        </div>
+                        {s.shift_label && (
+                          <div className="text-muted truncate">{s.shift_label}</div>
+                        )}
+                        {canManage && (
+                          <button
+                            type="button"
+                            className="text-left text-[11px] text-danger hover:underline"
+                            onClick={() => void removeShift(s.id)}
+                          >
+                            Remove
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                );
+              })}
             </div>
 
             {canManage && (

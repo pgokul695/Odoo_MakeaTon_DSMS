@@ -160,61 +160,150 @@ label,
   font-size: 0.875rem;
   font-weight: 600;
 }
-input:not([type="checkbox"]):not([type="radio"]),
-select {
-  background: var(--input);
-  border: 1px solid var(--control);
-  border-radius: 12px;
-  padding: 11px 14px;
-  font-weight: 400;
-  font-size: 1rem;
-  line-height: 1.4;
-  max-width: 100%;
-  min-height: 46px;
+@layer base {
+  input:not([type="checkbox"]):not([type="radio"]),
+  select {
+    background: var(--input);
+    border: 1px solid var(--control);
+    border-radius: 12px;
+    padding: 11px 14px;
+    font-weight: 400;
+    font-size: 1rem;
+    line-height: 1.4;
+    max-width: 100%;
+    min-height: 46px;
+  }
+  input[type="checkbox"],
+  input[type="radio"] {
+    accent-color: var(--primary);
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+  input::placeholder {
+    color: var(--muted);
+  }
+  label input:not([type="checkbox"]):not([type="radio"]),
+  label select,
+  .field input:not([type="checkbox"]):not([type="radio"]) {
+    display: block;
+    margin-top: 7px;
+    width: 100%;
+  }
+  input:focus,
+  select:focus,
+  input:hover,
+  select:hover {
+    border-color: var(--primary);
+  }
 }
-input[type="checkbox"],
-input[type="radio"] {
-  accent-color: var(--primary);
-  cursor: pointer;
-  flex-shrink: 0;
-}
-input::placeholder {
-  color: var(--muted);
-}
-label input:not([type="checkbox"]):not([type="radio"]),
-label select,
-.field input:not([type="checkbox"]):not([type="radio"]) {
-  display: block;
-  margin-top: 7px;
-  width: 100%;
-}
-input:focus,
-select:focus,
-input:hover,
-select:hover {
-  border-color: var(--primary);
-}
-:focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: 2px;
-}
-.btn {
-  background: var(--primary);
-  color: var(--on-primary);
-  font-weight: 600;
-  padding: 13px 21px;
-  border-radius: 999px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  font-size: 0.94rem;
-  min-height: 48px;
-}
-.btn:hover:not(:disabled) {
-  background: var(--hover);
-  color: var(--on-primary);
-  text-decoration: none;
+
+@layer components {
+  .btn,
+  .btn-primary {
+    background: var(--primary);
+    color: var(--on-primary);
+    font-weight: 600;
+    padding: 9px 18px;
+    border-radius: 999px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    font-size: 0.875rem;
+    min-height: 40px;
+    border: 1px solid transparent;
+    cursor: pointer;
+  }
+  .btn:hover:not(:disabled),
+  .btn-primary:hover:not(:disabled) {
+    background: var(--hover);
+    color: var(--on-primary);
+    text-decoration: none;
+  }
+  .btn-secondary {
+    background: var(--card);
+    color: var(--foreground);
+    font-weight: 600;
+    padding: 9px 16px;
+    border-radius: 999px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    font-size: 0.875rem;
+    min-height: 40px;
+    border: 1px solid var(--border);
+    cursor: pointer;
+  }
+  .btn-secondary:hover:not(:disabled) {
+    border-color: var(--border-accent);
+    color: var(--primary);
+  }
+  .btn-quiet {
+    background: transparent;
+    color: var(--muted);
+    font-weight: 500;
+    padding: 7px 12px;
+    border-radius: 10px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    font-size: 0.875rem;
+    min-height: 36px;
+    border: 1px solid transparent;
+    cursor: pointer;
+  }
+  .btn-quiet:hover:not(:disabled) {
+    background: var(--card-elevated);
+    color: var(--foreground);
+  }
+  .btn-danger {
+    background: color-mix(in srgb, var(--error) 14%, var(--card));
+    color: var(--error);
+    font-weight: 600;
+    padding: 9px 16px;
+    border-radius: 999px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    font-size: 0.875rem;
+    min-height: 40px;
+    border: 1px solid color-mix(in srgb, var(--error) 35%, transparent);
+    cursor: pointer;
+  }
+  .btn:disabled,
+  .btn-primary:disabled,
+  .btn-secondary:disabled,
+  .btn-quiet:disabled,
+  .btn-danger:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+  .tab {
+    background: transparent;
+    color: var(--muted);
+    font-weight: 600;
+    padding: 8px 14px;
+    border-radius: 999px;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.8125rem;
+    min-height: 36px;
+    border: 1px solid var(--border);
+    cursor: pointer;
+  }
+  .tab:hover:not(:disabled) {
+    color: var(--foreground);
+    border-color: var(--border-accent);
+  }
+  .tab-active {
+    background: var(--primary);
+    color: var(--on-primary);
+    border-color: transparent;
+  }
 }
 [role="alert"],
 .notice {

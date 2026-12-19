@@ -1452,3 +1452,40 @@ def finance_reports(
         "compensation_payable_paise": sum(er.amount_paise for er in earnings),
         "by_method": by_method,
     }
+
+
+@router.post("/schools/{school_id}/finance/backfill-invoices")
+def backfill_enrollment_invoices(
+    school_id: UUID,
+    db: DB,
+    m: Member,
+    actor: Actor,
+):
+    require(m.school_id == school_id, 403, "Access denied")
+    require(roles(db, m) & {"owner", "admin"}, 403, "Only owner or admin can backfill invoices")
+    enrs = db.scalars(
+        select(Enrollment).filter(
+            Enrollment.school_id == school_id,
+            Enrollment.status.in_(["ACTIVE", "COMPLETED"]),
+        )
+    ).all()
+    created = 0
+    skipped = 0
+    for enr in enrs:
+        idem = f"enr:{enr.id}"
+        existing = db.scalar(
+            select(Invoice).filter_by(school_id=school_id, idempotency_key=idem)
+        )
+        if existing:
+            skipped += 1
+            continue
+        generate_enrollment_invoice(
+            school_id,
+            enr.id,
+            EnrollmentInvoiceInput(),
+            db,
+            m,
+            actor,
+        )
+        created += 1
+    return {"created_count": created, "skipped_count": skipped}

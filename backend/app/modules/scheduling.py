@@ -12,6 +12,10 @@ from sqlalchemy.exc import IntegrityError
 from app.core.capabilities import effective_permissions
 from app.core.permissions import Actor, Member, member, roles
 from app.core.security import audit, lock, require
+from app.core.vehicle_compatibility import (
+    instructor_supports_vehicle,
+    is_vehicle_compatible,
+)
 from app.db.models import (
     Course,
     Enrollment,
@@ -312,13 +316,13 @@ def _validate_instructor_and_vehicle(
         require(veh_restr is None, 409, "Vehicle has an active safety/maintenance restriction")
 
         if inst is not None:
-            cats = set(inst.vehicle_categories or [])
-            if cats:
-                require(
-                    veh.vehicle_category in cats,
-                    422,
-                    f"Instructor is not qualified for {veh.vehicle_category} vehicles",
-                )
+            require(
+                instructor_supports_vehicle(
+                    inst.vehicle_categories, veh.vehicle_category, veh.transmission
+                ),
+                422,
+                f"Instructor is not qualified for {veh.transmission} {veh.vehicle_category} vehicles",
+            )
 
     profile = "scooter" if (veh and veh.vehicle_category == "two_wheeler") else "driving"
     if instructor_id is not None and is_practical:
@@ -686,9 +690,25 @@ def _find_compatible_pair(
     if preferred_veh_id:
         vehs = [v for v in vehs if v.id == preferred_veh_id]
 
+    req_tr: str | None = None
+    if preferred_veh_id:
+        pv = db.scalar(select(Vehicle).filter_by(school_id=school.id, id=preferred_veh_id))
+        if pv:
+            req_tr = pv.transmission
+
     for inst in insts:
         for veh in vehs:
-            if inst.vehicle_categories and veh.vehicle_category not in inst.vehicle_categories:
+            if not instructor_supports_vehicle(
+                inst.vehicle_categories, veh.vehicle_category, veh.transmission
+            ):
+                continue
+            compat_ok, _ = is_vehicle_compatible(
+                req_category=req_cat,
+                req_transmission=req_tr,
+                veh_category=veh.vehicle_category,
+                veh_transmission=veh.transmission,
+            )
+            if not compat_ok:
                 continue
             # Check no overlapping active reservation
             res_stmt = select(ResourceReservation.id).filter(

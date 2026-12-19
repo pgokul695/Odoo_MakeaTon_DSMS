@@ -3,9 +3,9 @@ import random
 from typing import Literal
 from uuid import UUID
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Query
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from app.core.capabilities import effective_permissions
 from app.core.permissions import Actor, Member, roles
@@ -16,8 +16,10 @@ from app.db.models import (
     CurriculumVersion,
     Enrollment,
     Guardian,
+    Learner,
     LessonAssessment,
     LessonRecommendation,
+    Membership,
     PracticalMockTest,
     Question,
     QuestionVersion,
@@ -25,6 +27,7 @@ from app.db.models import (
     ScheduledLesson,
     TestAttempt,
     TestConfiguration,
+    User,
 )
 from app.db.session import DB
 
@@ -904,3 +907,108 @@ def override_readiness(
     ra.reviewed_by_member_id = m.id
     audit(db, "learning.readiness_overridden", ra, actor, m.school_id, status=data.status)
     return {"id": str(ra.id), "status": ra.status}
+
+
+@router.get("/learning/learners/paged")
+def list_learning_learners_paged(
+    db: DB,
+    m: Member,
+    q: str = Query("", max_length=120),
+    readiness: str = Query("all"),
+    pending_only: bool = Query(False),
+    page: int = Query(1, ge=1),
+    page_size: int = Query(25, ge=1, le=100),
+):
+    _require_perm(db, m, "learning.read")
+    r = roles(db, m)
+    stmt = (
+        select(Learner, User.name)
+        .join(Membership, Membership.id == Learner.member_id)
+        .join(User, User.id == Membership.user_id)
+        .filter(Learner.school_id == m.school_id)
+    )
+    if not (r & {"owner", "admin", "office"}):
+        if r & {"instructor"}:
+            stmt = stmt.filter(Learner.instructor_id == m.id)
+        elif r & {"parent"}:
+            linked = db.scalars(
+                select(Guardian.learner_id).filter_by(
+                    school_id=m.school_id, guardian_member_id=m.id, active=True
+                )
+            ).all()
+            stmt = stmt.filter(Learner.member_id.in_(linked)) if linked else stmt.filter(False)
+        else:
+            stmt = stmt.filter(Learner.member_id == m.id)
+
+    if q.strip():
+        pat = f"%{q.strip()}%"
+        stmt = stmt.filter((Learner.display_name.ilike(pat)) | (User.name.ilike(pat)))
+
+    rows = db.execute(stmt.order_by(User.name.asc())).all()
+    if not rows:
+        return {"total": 0, "page": page, "page_size": page_size, "items": []}
+
+    learner_ids = [lr.member_id for lr, _ in rows]
+    completed_lessons = db.execute(
+        select(ScheduledLesson.learner_id, func.count(ScheduledLesson.id))
+        .filter(
+            ScheduledLesson.school_id == m.school_id,
+            ScheduledLesson.learner_id.in_(learner_ids),
+            ScheduledLesson.status == "COMPLETED",
+        )
+        .group_by(ScheduledLesson.learner_id)
+    ).all()
+    comp_map = {lid: cnt for lid, cnt in completed_lessons}
+
+    assessed_lessons = db.execute(
+        select(LessonAssessment.learner_id, func.count(func.distinct(LessonAssessment.lesson_id)))
+        .filter(
+            LessonAssessment.school_id == m.school_id,
+            LessonAssessment.learner_id.in_(learner_ids),
+        )
+        .group_by(LessonAssessment.learner_id)
+    ).all()
+    ass_map = {lid: cnt for lid, cnt in assessed_lessons}
+
+    readiness_rows = db.scalars(
+        select(ReadinessAssessment)
+        .filter(
+            ReadinessAssessment.school_id == m.school_id,
+            ReadinessAssessment.learner_id.in_(learner_ids),
+        )
+        .order_by(ReadinessAssessment.created.desc())
+    ).all()
+    readiness_map: dict[UUID, str] = {}
+    for rr in readiness_rows:
+        if rr.learner_id not in readiness_map:
+            readiness_map[rr.learner_id] = rr.status
+
+    items = []
+    for lr, uname in rows:
+        comp_cnt = comp_map.get(lr.member_id, 0)
+        ass_cnt = ass_map.get(lr.member_id, 0)
+        pending_cnt = max(0, comp_cnt - ass_cnt)
+        r_status = readiness_map.get(lr.member_id, "NOT_EVALUATED")
+        if readiness != "all" and r_status != readiness:
+            continue
+        if pending_only and pending_cnt == 0:
+            continue
+        items.append(
+            {
+                "learner_id": str(lr.member_id),
+                "name": lr.display_name or uname,
+                "completed_lessons": comp_cnt,
+                "assessed_lessons": ass_cnt,
+                "pending_assessments": pending_cnt,
+                "readiness_status": r_status,
+            }
+        )
+
+    total = len(items)
+    start = (page - 1) * page_size
+    return {
+        "total": total,
+        "page": page,
+        "page_size": page_size,
+        "items": items[start : start + page_size],
+    }

@@ -45,23 +45,6 @@ export default function DashboardPage() {
 
   const showQuickLinks = visibleWidgets.includes("quick_links");
   const bodyWidgets = visibleWidgets.filter((id) => id !== "quick_links");
-  const primaryIds = new Set([
-    "action_centre",
-    "schedule_overview",
-    "finance_overview",
-    "learning_progress",
-    "licence_overview",
-    "fleet_overview",
-    "garage_overview",
-    "availability_overview",
-    "crm_overview",
-    "enrollment_overview",
-    "documents_overview",
-    "user_management_summary",
-    "linked_learners",
-  ]);
-  const primaryWidgets = bodyWidgets.filter((id) => primaryIds.has(id));
-  const secondaryWidgets = bodyWidgets.filter((id) => !primaryIds.has(id));
 
   async function saveOrder(nextOrder: string[]) {
     await updatePrefs({ widget_order: nextOrder }).catch(() => {});
@@ -104,44 +87,19 @@ export default function DashboardPage() {
         />
       )}
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        {primaryWidgets.length > 0 && (
-          <div className="lg:col-span-7 grid gap-6">
-            {primaryWidgets.map((id) => {
-              const def = widgetMap.get(id);
-              if (!def) return null;
-              return (
-                <DashboardWidgetCard
-                  key={`${school.id}:${id}`}
-                  widgetId={id}
-                  title={def.title}
-                  school={school}
-                />
-              );
-            })}
-          </div>
-        )}
-        {secondaryWidgets.length > 0 && (
-          <div
-            className={
-              (primaryWidgets.length > 0 ? "lg:col-span-5" : "lg:col-span-12") +
-              " grid gap-6"
-            }
-          >
-            {secondaryWidgets.map((id) => {
-              const def = widgetMap.get(id);
-              if (!def) return null;
-              return (
-                <DashboardWidgetCard
-                  key={`${school.id}:${id}`}
-                  widgetId={id}
-                  title={def.title}
-                  school={school}
-                />
-              );
-            })}
-          </div>
-        )}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
+        {bodyWidgets.map((id) => {
+          const def = widgetMap.get(id);
+          if (!def) return null;
+          return (
+            <DashboardWidgetCard
+              key={`${school.id}:${id}`}
+              widgetId={id}
+              title={def.title}
+              school={school}
+            />
+          );
+        })}
       </div>
 
       <Drawer

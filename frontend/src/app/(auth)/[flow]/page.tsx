@@ -2,7 +2,7 @@
 import { useParams } from "next/navigation";
 import { useState, useEffect, useRef } from "react";
 import Link from "next/link";
-import { api, ApiError, session } from "../../../lib/api";
+import { api, ApiError, sanitizeReturnPath, session } from "../../../lib/api";
 import { PasswordInput, Submit } from "../controls";
 
 const pages: Record<string, [string, string, string]> = {
@@ -108,7 +108,12 @@ function Form({ flow }: { flow: string }) {
       }
       session()
         .then(() => {
-          if (live) location.replace("/dashboard");
+          if (live) {
+            const next = sanitizeReturnPath(
+              new URLSearchParams(location.search).get("next"),
+            );
+            location.replace(next);
+          }
         })
         .catch(() => {});
     }
@@ -213,8 +218,12 @@ function Form({ flow }: { flow: string }) {
         token.current = "";
         history.replaceState(null, "", location.pathname);
       }
-      if (login || (invite && preview?.existing))
-        location.replace("/dashboard");
+      if (login || (invite && preview?.existing)) {
+        const next = sanitizeReturnPath(
+          new URLSearchParams(location.search).get("next"),
+        );
+        location.replace(next);
+      }
       else if (register) goPending(email, reply.retry_after);
       else if (pending) {
         remember(email, reply.retry_after);

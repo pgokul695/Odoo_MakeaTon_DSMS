@@ -111,12 +111,63 @@ export default function SettingsPage() {
               )
             }
           >
-            <option value="">Overview (/dashboard)</option>
+            <option value="">Overview</option>
             {destinations.map((d) => (
               <option key={d.id} value={d.href}>
                 {d.label}
               </option>
             ))}
+          </select>
+        </label>
+
+        <label className="grid gap-1 max-w-xs">
+          Sidebar layout
+          <select
+            disabled={saving}
+            value={wsPrefs.sidebar_collapsed ? "collapsed" : "expanded"}
+            onChange={(e) =>
+              save(
+                { sidebar_collapsed: e.target.value === "collapsed" },
+                "Sidebar preference updated.",
+              )
+            }
+          >
+            <option value="expanded">Expanded with labels</option>
+            <option value="collapsed">Compact icon-only</option>
+          </select>
+        </label>
+
+        <label className="grid gap-1 max-w-xs">
+          Default table page size
+          <select
+            disabled={saving}
+            value={wsPrefs.users_view_prefs?.page_size ?? 20}
+            onChange={(e) =>
+              save(
+                {
+                  users_view_prefs: {
+                    default_tab: wsPrefs.users_view_prefs?.default_tab ?? "members",
+                    sort_by: wsPrefs.users_view_prefs?.sort_by ?? "name",
+                    sort_dir: wsPrefs.users_view_prefs?.sort_dir ?? "asc",
+                    group_by: wsPrefs.users_view_prefs?.group_by ?? "none",
+                    visible_columns: wsPrefs.users_view_prefs?.visible_columns ?? [
+                      "email",
+                      "roles",
+                      "status",
+                      "joined",
+                      "last_active",
+                    ],
+                    page_size: Number(e.target.value),
+                  },
+                },
+                "Default page size updated.",
+              )
+            }
+          >
+            <option value={10}>10 rows</option>
+            <option value={20}>20 rows</option>
+            <option value={50}>50 rows</option>
+            <option value={100}>100 rows</option>
           </select>
         </label>
 

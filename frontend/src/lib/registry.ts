@@ -33,11 +33,20 @@ export type ActionContext =
   | "quick_link"
   | "command_palette";
 
+export type NavGroup =
+  | "Overview"
+  | "People"
+  | "Training"
+  | "Fleet"
+  | "Finance"
+  | "Administration";
+
 export type RegistryEntry = {
   id: string;
   label: string;
   description: string;
   category: "Navigation" | "Workspace" | "Administration";
+  navGroup?: NavGroup;
   icon: ActionIconId;
   href?: string;
   actionId?: "open_command_palette" | "toggle_theme" | "reset_workspace";
@@ -52,8 +61,9 @@ export const ACTION_REGISTRY: RegistryEntry[] = [
   {
     id: "overview",
     label: "Overview",
-    description: "Personalised school workspace and quick actions",
+    description: "Daily workspace and quick actions",
     category: "Navigation",
+    navGroup: "Overview",
     icon: "overview",
     href: "/dashboard",
     keywords: ["home", "dashboard", "workspace", "summary"],
@@ -65,8 +75,9 @@ export const ACTION_REGISTRY: RegistryEntry[] = [
   {
     id: "enquiries",
     label: "Enquiries",
-    description: "CRM leads, follow-ups, and trial requests",
+    description: "Leads, follow-ups, and trial requests",
     category: "Navigation",
+    navGroup: "People",
     icon: "enquiries",
     href: "/enquiries",
     keywords: ["crm", "leads", "prospects", "follow-ups", "trial", "calls"],
@@ -78,8 +89,9 @@ export const ACTION_REGISTRY: RegistryEntry[] = [
   {
     id: "enrollments",
     label: "Enrollments",
-    description: "Course enrollments, agreements, and approvals",
+    description: "Course enrollments and agreements",
     category: "Navigation",
+    navGroup: "People",
     icon: "enrollments",
     href: "/enrollments",
     keywords: ["admission", "joining", "agreement", "consent", "active", "add student", "new student"],
@@ -91,8 +103,9 @@ export const ACTION_REGISTRY: RegistryEntry[] = [
   {
     id: "learners",
     label: "Learners",
-    description: "View permitted learner profiles, guardians, and documents",
+    description: "Learner profiles, guardians, and documents",
     category: "Navigation",
+    navGroup: "People",
     icon: "learners",
     href: "/learners",
     keywords: [
@@ -112,8 +125,9 @@ export const ACTION_REGISTRY: RegistryEntry[] = [
   {
     id: "courses",
     label: "Courses",
-    description: "Driving school course catalogue and pricing",
+    description: "Course catalogue and pricing",
     category: "Navigation",
+    navGroup: "Training",
     icon: "courses",
     href: "/courses",
     keywords: ["packages", "pricing", "two-wheeler", "car", "refresher"],
@@ -124,8 +138,9 @@ export const ACTION_REGISTRY: RegistryEntry[] = [
   {
     id: "availability",
     label: "Availability",
-    description: "Instructor shifts, qualifications, and leave exceptions",
+    description: "Instructor shifts and leave",
     category: "Navigation",
+    navGroup: "Training",
     icon: "availability",
     href: "/availability",
     keywords: ["shifts", "leave", "roster", "hours", "instructors"],
@@ -136,8 +151,9 @@ export const ACTION_REGISTRY: RegistryEntry[] = [
   {
     id: "schedule",
     label: "Schedule",
-    description: "Lesson calendar, booking, execution, and operational recovery",
+    description: "Lessons, bookings, and recovery",
     category: "Navigation",
+    navGroup: "Training",
     icon: "schedule",
     href: "/schedule",
     keywords: ["calendar", "lessons", "booking", "dispatch", "reschedule", "recovery"],
@@ -149,8 +165,9 @@ export const ACTION_REGISTRY: RegistryEntry[] = [
   {
     id: "finance",
     label: "Finance",
-    description: "Invoices, Razorpay & cash payments, handovers, and compensation",
+    description: "Invoices, payments, and cash handovers",
     category: "Navigation",
+    navGroup: "Finance",
     icon: "finance",
     href: "/finance",
     keywords: ["invoices", "payments", "razorpay", "upi", "cash", "record payment", "receipts", "billing"],
@@ -162,8 +179,9 @@ export const ACTION_REGISTRY: RegistryEntry[] = [
   {
     id: "learning",
     label: "Learning",
-    description: "Competency progress, assessments, theory practice, and test readiness",
+    description: "Driving skills, practice tests, and test readiness",
     category: "Navigation",
+    navGroup: "Training",
     icon: "learning",
     href: "/learning",
     keywords: ["competency", "assessment", "quiz", "mock test", "road signs", "readiness", "parking practice"],
@@ -175,8 +193,9 @@ export const ACTION_REGISTRY: RegistryEntry[] = [
   {
     id: "licences",
     label: "Licences",
-    description: "Learner & driving licence journeys, RTO appointments, and certificates",
+    description: "Learner licences, driving tests, and certificates",
     category: "Navigation",
+    navGroup: "Training",
     icon: "licences",
     href: "/licences",
     keywords: ["rto", "sarathi", "learner licence", "licence expiring", "licence compliance", "driving test", "certificate", "form 5"],
@@ -186,9 +205,10 @@ export const ACTION_REGISTRY: RegistryEntry[] = [
   },
   {
     id: "reports",
-    label: "Reports & BI",
-    description: "Owner analytics, capacity planning, optimization benchmarks, and CSV exports",
+    label: "Reports",
+    description: "School reports, capacity, and CSV exports",
     category: "Navigation",
+    navGroup: "Finance",
     icon: "reports",
     href: "/reports",
     keywords: ["analytics", "reports", "kpi", "revenue", "utilization", "capacity", "benchmark", "csv"],
@@ -199,8 +219,9 @@ export const ACTION_REGISTRY: RegistryEntry[] = [
   {
     id: "fleet",
     label: "Fleet",
-    description: "Vehicles, compliance, inspections, breakdowns, and challans",
+    description: "Vehicles, compliance, inspections, and incidents",
     category: "Navigation",
+    navGroup: "Fleet",
     icon: "fleet",
     href: "/fleet",
     keywords: ["vehicles", "cars", "scooters", "insurance", "puc", "breakdown", "car broken", "report breakdown", "challan"],
@@ -211,9 +232,10 @@ export const ACTION_REGISTRY: RegistryEntry[] = [
   },
   {
     id: "route_preview",
-    label: "Route preview",
-    description: "Fleet route optimization preview and deadhead benchmarks",
+    label: "Route planning",
+    description: "Optimize vehicle routes and reduce empty travel",
     category: "Navigation",
+    navGroup: "Fleet",
     icon: "route_preview",
     href: "/route-preview",
     keywords: ["routing", "optimization", "vrp", "or-tools", "deadhead", "benchmark"],
@@ -224,8 +246,9 @@ export const ACTION_REGISTRY: RegistryEntry[] = [
   {
     id: "garage",
     label: "Garage",
-    description: "Work orders, repairs, and spare parts inventory",
+    description: "Work orders, repairs, and parts",
     category: "Navigation",
+    navGroup: "Fleet",
     icon: "garage",
     href: "/garage",
     keywords: ["workshop", "mechanic", "work orders", "pending repair", "repairs", "parts", "inventory"],
@@ -237,8 +260,9 @@ export const ACTION_REGISTRY: RegistryEntry[] = [
   {
     id: "referrals",
     label: "Referrals",
-    description: "Referral codes, links, and conversion tracking",
+    description: "Referral codes and conversions",
     category: "Navigation",
+    navGroup: "People",
     icon: "referrals",
     href: "/referrals",
     keywords: ["links", "codes", "attribution", "conversion"],
@@ -248,9 +272,10 @@ export const ACTION_REGISTRY: RegistryEntry[] = [
   },
   {
     id: "documents",
-    label: "Document review",
-    description: "OCR extraction, field verification, and document queue",
+    label: "Documents",
+    description: "Document uploads and verification",
     category: "Navigation",
+    navGroup: "Administration",
     icon: "documents",
     href: "/documents",
     keywords: ["ocr", "pdf", "extraction", "review", "rc", "licence", "insurance"],
@@ -260,9 +285,10 @@ export const ACTION_REGISTRY: RegistryEntry[] = [
   },
   {
     id: "transport",
-    label: "Transport & MoRTH",
-    description: "Synthetic VAHAN, SARATHI, and eChallan lookups",
+    label: "Transport lookup",
+    description: "Vehicle and licence lookups (simulated)",
     category: "Administration",
+    navGroup: "Administration",
     icon: "transport",
     href: "/transport",
     keywords: ["vahan", "sarathi", "echallan", "morth", "parivahan", "licence"],
@@ -273,8 +299,9 @@ export const ACTION_REGISTRY: RegistryEntry[] = [
   {
     id: "instructors",
     label: "Instructors",
-    description: "Instructor availability, shifts, and vehicle categories",
+    description: "Instructor profiles and categories",
     category: "Administration",
+    navGroup: "People",
     icon: "instructors",
     href: "/instructors",
     keywords: ["trainers", "teachers", "shifts", "staff"],
@@ -285,8 +312,9 @@ export const ACTION_REGISTRY: RegistryEntry[] = [
   {
     id: "users",
     label: "School users",
-    description: "Manage school memberships, roles, and invitations",
+    description: "Memberships, roles, and invitations",
     category: "Administration",
+    navGroup: "People",
     icon: "users",
     href: "/users",
     keywords: ["accounts", "staff", "members", "invite", "roles", "directory"],
@@ -297,33 +325,35 @@ export const ACTION_REGISTRY: RegistryEntry[] = [
   {
     id: "notifications",
     label: "Notifications",
-    description: "Review recent updates and unresolved action items",
+    description: "Updates and tasks needing attention",
     category: "Navigation",
     icon: "notifications",
     href: "/notifications",
     keywords: ["alerts", "inbox", "updates", "actions", "activity"],
     requiredPermissions: ["notifications.read"],
     requiredCapabilities: ["core.notifications"],
-    contexts: ["sidebar", "mobile_nav", "quick_link", "command_palette"],
+    contexts: ["mobile_nav", "quick_link", "command_palette"],
     mobilePrimary: true,
   },
   {
     id: "settings.workspace",
     label: "Workspace settings",
-    description: "Appearance, density, reduced motion, and layout defaults",
+    description: "Appearance, navigation, and layout",
     category: "Workspace",
+    navGroup: "Administration",
     icon: "settings",
     href: "/settings",
     keywords: ["preferences", "theme", "density", "motion", "appearance"],
     requiredPermissions: ["preferences.manage"],
     requiredCapabilities: ["core.workspace"],
-    contexts: ["sidebar", "quick_link", "command_palette"],
+    contexts: ["quick_link", "command_palette"],
   },
   {
     id: "settings.extensions",
     label: "Extensions",
-    description: "Inspect school capabilities and optional modules",
+    description: "Optional school modules",
     category: "Administration",
+    navGroup: "Administration",
     icon: "extensions",
     href: "/settings/extensions",
     keywords: ["modules", "capabilities", "garage", "plugins", "features"],

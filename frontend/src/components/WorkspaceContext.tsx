@@ -14,6 +14,7 @@ import {
   WorkspaceContext as WorkspaceData,
   fetchWorkspace,
   resetWorkspacePreferences,
+  sanitizeReturnPath,
   savePreferences,
 } from "../lib/api";
 import { applyDensity, applyMotion, applyThemeChoice } from "../app/theme";
@@ -77,6 +78,52 @@ export function WorkspaceProvider({
 
   useEffect(() => {
     let alive = true;
+    const controller = new AbortController();
+
+    const clearOnInvalidation = (reason: "session_expired" | "logout") => {
+      if (!alive) return;
+      controller.abort();
+      setWorkspace(null);
+      setCommandPaletteOpen(false);
+      setLoading(false);
+      if (reason === "session_expired") {
+        setError("Your session ended. Redirecting to sign in…");
+        const next = sanitizeReturnPath(location.pathname + location.search);
+        const q = next !== "/dashboard" ? "&next=" + encodeURIComponent(next) : "";
+        location.replace("/login?expired=1" + q);
+      } else {
+        location.replace("/login");
+      }
+    };
+
+    const onCustomExpired = () => {
+      if (!alive) return;
+      controller.abort();
+      setWorkspace(null);
+      setCommandPaletteOpen(false);
+      setError("Your session ended. Redirecting to sign in…");
+    };
+
+    const onStorage = (e: StorageEvent) => {
+      if (e.key !== "firstgear_auth_event" || !e.newValue) return;
+      try {
+        const parsed = JSON.parse(e.newValue) as { type?: "session_expired" | "logout" };
+        if (parsed.type) clearOnInvalidation(parsed.type);
+      } catch {}
+    };
+
+    let ch: BroadcastChannel | null = null;
+    if (typeof BroadcastChannel !== "undefined") {
+      ch = new BroadcastChannel("firstgear_auth");
+      ch.onmessage = (ev) => {
+        const t = ev.data?.type;
+        if (t === "session_expired" || t === "logout") clearOnInvalidation(t);
+      };
+    }
+
+    window.addEventListener("firstgear:session-expired", onCustomExpired);
+    window.addEventListener("storage", onStorage);
+
     fetchWorkspace()
       .then((data) => {
         if (!alive) return;
@@ -91,6 +138,10 @@ export function WorkspaceProvider({
       .finally(() => alive && setLoading(false));
     return () => {
       alive = false;
+      controller.abort();
+      ch?.close();
+      window.removeEventListener("firstgear:session-expired", onCustomExpired);
+      window.removeEventListener("storage", onStorage);
     };
   }, []);
 

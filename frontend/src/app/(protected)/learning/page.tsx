@@ -2,7 +2,19 @@
 import { useCallback, useEffect, useState } from "react";
 import { Award, CheckCircle2, Play, Sparkles } from "lucide-react";
 import { useWorkspace } from "../../../components/WorkspaceContext";
+import { DataTable } from "../../../components/ui/DataTable";
+import { SearchableSelect } from "../../../components/ui/SearchableSelect";
+import { StatusBadge } from "../../../components/ui/StatusBadge";
 import { api } from "../../../lib/api";
+
+type LearnerProgressRow = {
+  learner_id: string;
+  name: string;
+  completed_lessons: number;
+  assessed_lessons: number;
+  pending_assessments: number;
+  readiness_status: string;
+};
 
 type SkillItem = {
   competency_id: string;
@@ -51,7 +63,22 @@ export default function LearningPage() {
   const perms = new Set(school?.permissions ?? []);
   const canAssess = perms.has("learning.assess");
 
-  const [tab, setTab] = useState<"profile" | "tests" | "assess" | "readiness">("profile");
+  const roles = new Set(school?.roles ?? []);
+  const isStaffOrInstructor =
+    roles.has("owner") || roles.has("admin") || roles.has("office") || roles.has("instructor");
+  const isParent = roles.has("parent") && !isStaffOrInstructor;
+
+  const [tab, setTab] = useState<"directory" | "profile" | "tests" | "assess" | "readiness">(
+    isStaffOrInstructor ? "directory" : "profile",
+  );
+  const [dirRows, setDirRows] = useState<LearnerProgressRow[]>([]);
+  const [dirTotal, setDirTotal] = useState(0);
+  const [dirPage, setDirPage] = useState(1);
+  const [dirPageSize, setDirPageSize] = useState(20);
+  const [dirSearch, setDirSearch] = useState("");
+  const [dirReadiness, setDirReadiness] = useState("all");
+  const [dirPendingOnly, setDirPendingOnly] = useState(false);
+
   const [learners, setLearners] = useState<Array<{ id: string; name: string }>>([]);
   const [learnerId, setLearnerId] = useState("");
   const [profile, setProfile] = useState<ProfileData | null>(null);
@@ -112,6 +139,30 @@ export default function LearningPage() {
     }, 0);
     return () => clearTimeout(t);
   }, [loadLearners]);
+
+  useEffect(() => {
+    if (!school || !isStaffOrInstructor) return;
+    let alive = true;
+    const qs = new URLSearchParams({
+      page: String(dirPage),
+      page_size: String(dirPageSize),
+      readiness: dirReadiness,
+      pending_only: String(dirPendingOnly),
+    });
+    if (dirSearch) qs.set("q", dirSearch);
+    api<{ total: number; items: LearnerProgressRow[] }>(
+      `/schools/${school.id}/learning/learners/paged?${qs.toString()}`,
+    )
+      .then((res) => {
+        if (!alive) return;
+        setDirRows(res.items);
+        setDirTotal(res.total);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [school, isStaffOrInstructor, dirPage, dirPageSize, dirReadiness, dirPendingOnly, dirSearch]);
 
   useEffect(() => {
     const t = setTimeout(() => {
@@ -229,18 +280,25 @@ export default function LearningPage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold tracking-tight flex items-center gap-2">
-            <Award size={22} /> Learning & Competency Progress
+            <Award size={22} /> Driving skills &amp; test readiness
           </h1>
           <p className="text-sm text-muted mt-0.5">
-            Practical skill history, adaptive focus recommendations, theory practice, and school readiness.
+            Track driving skills, recommended practice, mock tests, and test readiness.
           </p>
         </div>
-        {learners.length > 0 && (
-          <select value={learnerId} onChange={(e) => setLearnerId(e.target.value)} className="w-auto min-w-[200px]">
-            {learners.map((lr) => (
-              <option key={lr.id} value={lr.id}>{lr.name}</option>
-            ))}
-          </select>
+        {(isStaffOrInstructor || isParent) && learners.length > 0 && (
+          <div className="min-w-[240px]">
+            <SearchableSelect
+              options={learners.map((lr) => ({ id: lr.id, label: lr.name }))}
+              value={learnerId}
+              onChange={(id) => {
+                setLearnerId(id);
+                if (tab === "directory") setTab("profile");
+              }}
+              placeholder="Select learner…"
+              searchPlaceholder="Search learner…"
+            />
+          </div>
         )}
       </div>
 
@@ -248,21 +306,142 @@ export default function LearningPage() {
       {feedback && <div className="panel text-sm border-[var(--primary)]/40">{feedback}</div>}
 
       <div className="flex flex-wrap gap-2 border-b border-[var(--border)] pb-2">
-        <button type="button" className={tab === "profile" ? "btn-primary text-xs" : "btn-secondary text-xs"} onClick={() => setTab("profile")}>
-          Competency profile
-        </button>
-        <button type="button" className={tab === "tests" ? "btn-primary text-xs" : "btn-secondary text-xs"} onClick={() => setTab("tests")}>
-          Practice & mock tests
-        </button>
-        {canAssess && (
-          <button type="button" className={tab === "assess" ? "btn-primary text-xs" : "btn-secondary text-xs"} onClick={() => setTab("assess")}>
-            Record assessment ({pendingLessons.length})
+        {isStaffOrInstructor && (
+          <button
+            type="button"
+            className={tab === "directory" ? "tab tab-active" : "tab"}
+            onClick={() => {
+              setTab("directory");
+              if (school) {
+                const qs = new URLSearchParams({
+                  page: String(dirPage),
+                  page_size: String(dirPageSize),
+                  readiness: dirReadiness,
+                  pending_only: String(dirPendingOnly),
+                });
+                if (dirSearch) qs.set("q", dirSearch);
+                void api<{ total: number; items: LearnerProgressRow[] }>(
+                  `/schools/${school.id}/learning/learners/paged?${qs.toString()}`,
+                ).then((res) => {
+                  setDirRows(res.items);
+                  setDirTotal(res.total);
+                });
+              }
+            }}
+          >
+            Learner directory ({dirTotal})
           </button>
         )}
-        <button type="button" className={tab === "readiness" ? "btn-primary text-xs" : "btn-secondary text-xs"} onClick={() => setTab("readiness")}>
+        <button type="button" className={tab === "profile" ? "tab tab-active" : "tab"} onClick={() => setTab("profile")}>
+          Driving skills
+        </button>
+        <button type="button" className={tab === "tests" ? "tab tab-active" : "tab"} onClick={() => setTab("tests")}>
+          Practice &amp; mock tests
+        </button>
+        {canAssess && (
+          <button type="button" className={tab === "assess" ? "tab tab-active" : "tab"} onClick={() => setTab("assess")}>
+            Pending assessments ({pendingLessons.length})
+          </button>
+        )}
+        <button type="button" className={tab === "readiness" ? "tab tab-active" : "tab"} onClick={() => setTab("readiness")}>
           Test readiness
         </button>
       </div>
+
+      {tab === "directory" && isStaffOrInstructor && school && (
+        <DataTable
+          rows={dirRows}
+          rowKey={(r) => r.learner_id}
+          total={dirTotal}
+          page={dirPage}
+          pageSize={dirPageSize}
+          onPageChange={(p) => {
+            setDirPage(p);
+            const qs = new URLSearchParams({
+              page: String(p),
+              page_size: String(dirPageSize),
+              readiness: dirReadiness,
+              pending_only: String(dirPendingOnly),
+            });
+            if (dirSearch) qs.set("q", dirSearch);
+            void api<{ total: number; items: LearnerProgressRow[] }>(
+              `/schools/${school.id}/learning/learners/paged?${qs.toString()}`,
+            ).then((res) => {
+              setDirRows(res.items);
+              setDirTotal(res.total);
+            });
+          }}
+          onPageSizeChange={(sz) => {
+            setDirPageSize(sz);
+            setDirPage(1);
+          }}
+          search={dirSearch}
+          onSearchChange={(q) => {
+            setDirSearch(q);
+            setDirPage(1);
+            const qs = new URLSearchParams({
+              page: "1",
+              page_size: String(dirPageSize),
+              readiness: dirReadiness,
+              pending_only: String(dirPendingOnly),
+            });
+            if (q) qs.set("q", q);
+            void api<{ total: number; items: LearnerProgressRow[] }>(
+              `/schools/${school.id}/learning/learners/paged?${qs.toString()}`,
+            ).then((res) => {
+              setDirRows(res.items);
+              setDirTotal(res.total);
+            });
+          }}
+          searchPlaceholder="Search learner name…"
+          filters={
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                value={dirReadiness}
+                onChange={(e) => setDirReadiness(e.target.value)}
+                className="w-auto min-h-10 text-sm"
+              >
+                <option value="all">All readiness</option>
+                <option value="READY">Ready</option>
+                <option value="NEEDS_PRACTICE">Needs practice</option>
+                <option value="NOT_READY">Not ready</option>
+              </select>
+              <label className="inline-flex items-center gap-1.5 text-xs">
+                <input
+                  type="checkbox"
+                  checked={dirPendingOnly}
+                  onChange={(e) => setDirPendingOnly(e.target.checked)}
+                />
+                Pending assessment only
+              </label>
+            </div>
+          }
+          onRowClick={(r) => {
+            setLearnerId(r.learner_id);
+            setTab("profile");
+          }}
+          columns={[
+            { key: "name", header: "Learner", cell: (r) => <span className="font-medium">{r.name}</span> },
+            { key: "completed", header: "Completed lessons", cell: (r) => r.completed_lessons },
+            { key: "assessed", header: "Assessed", cell: (r) => r.assessed_lessons },
+            {
+              key: "pending",
+              header: "Pending",
+              cell: (r) =>
+                r.pending_assessments > 0 ? (
+                  <StatusBadge status="PENDING" label={`${r.pending_assessments} pending`} />
+                ) : (
+                  <span className="text-muted">0</span>
+                ),
+            },
+            {
+              key: "readiness",
+              header: "Readiness",
+              cell: (r) => <StatusBadge status={r.readiness_status} />,
+            },
+          ]}
+        />
+      )}
 
       {tab === "profile" && profile && (
         <div className="grid gap-4">
@@ -275,7 +454,7 @@ export default function LearningPage() {
 
           <div className="panel grid gap-2">
             <div className="flex items-center justify-between">
-              <h2 className="text-sm font-semibold">Adaptive Next-Lesson Recommendation</h2>
+              <h2 className="text-sm font-semibold">What to practise next</h2>
               <button type="button" className="btn-secondary text-xs inline-flex items-center gap-1" disabled={busy} onClick={() => void generateRec()}>
                 <Sparkles size={13} /> Refresh focus
               </button>
@@ -304,7 +483,7 @@ export default function LearningPage() {
                   <tr key={s.competency_id} className="border-b border-[var(--border)] last:border-0">
                     <td className="p-3 font-medium">{s.name} {s.critical ? <span className="badge ml-1">Critical</span> : null}</td>
                     <td className="p-3 text-muted">{s.category}</td>
-                    <td className="p-3"><span className="badge">{s.proficiency_level.replaceAll("_", " ")}</span></td>
+                    <td className="p-3"><StatusBadge status={s.proficiency_level} /></td>
                   </tr>
                 ))}
               </tbody>

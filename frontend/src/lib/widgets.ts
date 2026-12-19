@@ -202,14 +202,7 @@ export function getDefaultWidgetOrder(
       "action_centre",
       "schedule_overview",
       "finance_overview",
-      "licence_overview",
       "fleet_overview",
-      "garage_overview",
-      "availability_overview",
-      "crm_overview",
-      "enrollment_overview",
-      "documents_overview",
-      "referral_overview",
       "notifications_summary",
     ];
   } else if (roles.has("office")) {
@@ -217,14 +210,9 @@ export function getDefaultWidgetOrder(
       "quick_links",
       "action_centre",
       "schedule_overview",
-      "finance_overview",
-      "licence_overview",
-      "fleet_overview",
-      "availability_overview",
       "crm_overview",
-      "enrollment_overview",
       "documents_overview",
-      "notifications_summary",
+      "finance_overview",
     ];
   } else if (roles.has("mechanic") || roles.has("garage_manager")) {
     preset = [
@@ -232,7 +220,6 @@ export function getDefaultWidgetOrder(
       "garage_overview",
       "fleet_overview",
       "action_centre",
-      "notifications_summary",
     ];
   } else if (roles.has("instructor")) {
     preset = [
@@ -240,11 +227,7 @@ export function getDefaultWidgetOrder(
       "action_centre",
       "schedule_overview",
       "learning_progress",
-      "availability_overview",
       "fleet_overview",
-      "linked_learners",
-      "referral_overview",
-      "notifications_summary",
     ];
   } else if (roles.has("parent") || roles.has("student")) {
     preset = [
@@ -252,11 +235,7 @@ export function getDefaultWidgetOrder(
       "schedule_overview",
       "learning_progress",
       "licence_overview",
-      "enrollment_overview",
       "finance_overview",
-      "linked_learners",
-      "action_centre",
-      "notifications_summary",
     ];
   } else {
     preset = ["quick_links", "action_centre", "notifications_summary"];

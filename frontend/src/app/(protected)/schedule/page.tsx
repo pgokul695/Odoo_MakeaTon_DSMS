@@ -1,9 +1,10 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
-import { CalendarCheck, Play, Plus, RefreshCw, Sparkles, XCircle } from "lucide-react";
+import { CalendarCheck, ChevronLeft, ChevronRight, Play, Plus, RefreshCw, Sparkles, XCircle } from "lucide-react";
 import { useWorkspace } from "../../../components/WorkspaceContext";
 import { Dialog } from "../../../components/ui/Dialog";
 import { Drawer } from "../../../components/ui/Drawer";
+import { StatusBadge } from "../../../components/ui/StatusBadge";
 import { api } from "../../../lib/api";
 
 type LessonItem = {
@@ -70,6 +71,7 @@ export default function SchedulePage() {
 
   const [tab, setTab] = useState<"calendar" | "recovery" | "analytics">("calendar");
   const [targetDate, setTargetDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [dateFilterMode, setDateFilterMode] = useState<"day" | "all">("all");
   const [lessons, setLessons] = useState<LessonItem[]>([]);
   const [recoveryCases, setRecoveryCases] = useState<RecoveryCase[]>([]);
   const [proposals, setProposals] = useState<ProposalItem[]>([]);
@@ -296,10 +298,10 @@ export default function SchedulePage() {
           </h1>
           <p className="text-sm text-muted mt-0.5">
             {isInstructor
-              ? "Your assigned daily lessons, execution actions, and pick-up details."
+              ? "Your assigned daily lessons and pick-up details."
               : isStaff
-                ? "Conflict-free dispatch, trial allocation, recovery cases, and rolling-horizon optimization."
-                : "Discover available lesson slots, manage upcoming bookings, and review cancellation terms."}
+                ? "Manage lesson bookings, daily schedule, and recovery."
+                : "Book available lesson slots and manage upcoming sessions."}
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -346,14 +348,78 @@ export default function SchedulePage() {
 
       {tab === "calendar" && (
         <div className="grid gap-3">
-          {lessons.map((l) => (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-[var(--card)] px-3.5 py-2.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                className={dateFilterMode === "all" ? "tab tab-active" : "tab"}
+                onClick={() => setDateFilterMode("all")}
+              >
+                All upcoming ({lessons.length})
+              </button>
+              <button
+                type="button"
+                className={dateFilterMode === "day" ? "tab tab-active" : "tab"}
+                onClick={() => setDateFilterMode("day")}
+              >
+                By date
+              </button>
+              {dateFilterMode === "day" && (
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    aria-label="Previous day"
+                    className="btn-quiet"
+                    onClick={() => {
+                      const d = new Date(targetDate + "T00:00:00Z");
+                      d.setUTCDate(d.getUTCDate() - 1);
+                      setTargetDate(d.toISOString().slice(0, 10));
+                    }}
+                  >
+                    <ChevronLeft size={16} />
+                  </button>
+                  <input
+                    type="date"
+                    value={targetDate}
+                    onChange={(e) => setTargetDate(e.target.value)}
+                    className="min-h-9 py-1 px-2.5 text-sm w-auto"
+                  />
+                  <button
+                    type="button"
+                    aria-label="Next day"
+                    className="btn-quiet"
+                    onClick={() => {
+                      const d = new Date(targetDate + "T00:00:00Z");
+                      d.setUTCDate(d.getUTCDate() + 1);
+                      setTargetDate(d.toISOString().slice(0, 10));
+                    }}
+                  >
+                    <ChevronRight size={16} />
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-quiet text-xs"
+                    onClick={() => setTargetDate(new Date().toISOString().slice(0, 10))}
+                  >
+                    Today
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {lessons
+            .filter((l) =>
+              dateFilterMode === "all"
+                ? true
+                : l.planned_start_at.slice(0, 10) === targetDate,
+            )
+            .map((l) => (
             <div key={l.id} className="panel flex flex-wrap items-center justify-between gap-3">
               <div className="grid gap-1">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="font-semibold">{l.lesson_code}</span>
-                  <span className={`badge ${l.status === "CONFIRMED" ? "badge-success" : l.status === "DISRUPTED" ? "badge-warning" : ""}`}>
-                    {l.status.replaceAll("_", " ")}
-                  </span>
+                  <StatusBadge status={l.status} />
                   <span className="text-xs text-muted">{l.activity_type.replaceAll("_", " ")}</span>
                 </div>
                 <div className="text-sm">
