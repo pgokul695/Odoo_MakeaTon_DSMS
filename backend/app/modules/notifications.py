@@ -11,12 +11,14 @@ from app.core.capabilities import enabled_school_extensions
 from app.core.permissions import Actor, membership, roles
 from app.core.security import now, require
 from app.db.models import (
+    CashHandover,
     DocumentProcessingJob,
     Enquiry,
     Enrollment,
     FollowUp,
     InstructorAvailabilityException,
     InventoryPart,
+    Invoice,
     LearnerDocument,
     Membership,
     Notification,
@@ -506,6 +508,61 @@ def _scheduling_recovery_action_items(
 
 
 register_action_provider(_scheduling_recovery_action_items)
+
+
+def _finance_action_items(db: Session, m: Membership) -> list[ActionItem]:
+    if not (roles(db, m) & {"owner", "admin", "office"}):
+        return []
+    items: list[ActionItem] = []
+    today = date.today()
+    overdue = db.scalars(
+        select(Invoice)
+        .filter(
+            Invoice.school_id == m.school_id,
+            Invoice.document_status == "ISSUED",
+            Invoice.due_date < today,
+            Invoice.paid_paise < Invoice.total_paise,
+        )
+        .order_by(Invoice.due_date.asc())
+        .limit(6)
+    ).all()
+    for inv in overdue:
+        items.append(
+            ActionItem(
+                id=f"invoice:{inv.id}",
+                module="finance",
+                entity_type="invoices",
+                entity_id=str(inv.id),
+                priority="medium",
+                status="overdue",
+                title=f"Overdue invoice {inv.invoice_number}",
+                description=f"Outstanding ₹{(inv.total_paise - inv.paid_paise) / 100:.0f}",
+                route="/finance",
+            )
+        )
+    discrepancies = db.scalars(
+        select(CashHandover)
+        .filter_by(school_id=m.school_id, status="DISCREPANCY")
+        .limit(5)
+    ).all()
+    for ho in discrepancies:
+        items.append(
+            ActionItem(
+                id=f"handover:{ho.id}",
+                module="finance",
+                entity_type="cash_handovers",
+                entity_id=str(ho.id),
+                priority="high",
+                status="discrepancy",
+                title="Cash handover discrepancy",
+                description=f"Difference: ₹{(ho.difference_paise or 0) / 100:.0f}",
+                route="/finance",
+            )
+        )
+    return items
+
+
+register_action_provider(_finance_action_items)
 
 
 @router.get("/action-items")

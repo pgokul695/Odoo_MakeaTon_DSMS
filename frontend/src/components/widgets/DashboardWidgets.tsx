@@ -961,6 +961,70 @@ function ScheduleOverviewWidget({ school }: { school: ActiveSchoolContext }) {
   );
 }
 
+function FinanceOverviewWidget({ school }: { school: ActiveSchoolContext }) {
+  const [data, setData] = useState<{
+    total_invoiced_paise: number;
+    total_collected_paise: number;
+    outstanding_receivables_paise: number;
+  } | null>(null);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let alive = true;
+    api<{
+      total_invoiced_paise: number;
+      total_collected_paise: number;
+      outstanding_receivables_paise: number;
+    }>(`/schools/${school.id}/finance/reports?period=month`)
+      .then((res) => {
+        if (!alive) return;
+        setData(res);
+      })
+      .catch((e) => alive && setError((e as Error).message));
+    return () => {
+      alive = false;
+    };
+  }, [school.id]);
+
+  const fmt = (p: number) =>
+    new Intl.NumberFormat("en-IN", {
+      style: "currency",
+      currency: "INR",
+      maximumFractionDigits: 0,
+    }).format(p / 100);
+
+  return (
+    <section className="panel grid gap-3 content-start">
+      <SectionHeader
+        title="Finance & collections"
+        action={
+          <Link href="/finance" className="text-xs">
+            Open finance
+          </Link>
+        }
+      />
+      {error && <p className="text-xs text-danger">{error}</p>}
+      {!error && !data && <p className="text-xs text-muted">Loading finance…</p>}
+      {data && (
+        <div className="grid grid-cols-3 gap-3 text-sm">
+          <div>
+            <p className="text-muted text-xs">Invoiced (mo)</p>
+            <p className="text-lg font-semibold">{fmt(data.total_invoiced_paise)}</p>
+          </div>
+          <div>
+            <p className="text-muted text-xs">Collected</p>
+            <p className="text-lg font-semibold">{fmt(data.total_collected_paise)}</p>
+          </div>
+          <div>
+            <p className="text-muted text-xs">Receivables</p>
+            <p className="text-lg font-semibold">{fmt(data.outstanding_receivables_paise)}</p>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
+
 function FleetOverviewWidget({ school }: { school: ActiveSchoolContext }) {
   const [data, setData] = useState<{
     total: number;
@@ -1158,6 +1222,9 @@ export function DashboardWidgetCard({
       )}
       {widgetId === "schedule_overview" && (
         <ScheduleOverviewWidget school={school} />
+      )}
+      {widgetId === "finance_overview" && (
+        <FinanceOverviewWidget school={school} />
       )}
       {widgetId === "fleet_overview" && (
         <FleetOverviewWidget school={school} />

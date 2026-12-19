@@ -1206,3 +1206,392 @@ class ScheduledReminder(Tenant, Base):
             ondelete="CASCADE",
         ),
     )
+
+
+class SchoolBillingConfig(Tenant, Base):
+    __tablename__ = "school_billing_configs"
+    legal_name: Mapped[str | None]
+    trading_name: Mapped[str | None]
+    registered_address: Mapped[str | None]
+    contact_email: Mapped[str | None]
+    contact_phone: Mapped[str | None]
+    gstin: Mapped[str | None]
+    gst_enabled: Mapped[bool] = col(default=False, server_default="false")
+    default_tax_rate_bps: Mapped[int] = col(default=0, server_default="0")
+    invoice_prefix: Mapped[str] = col(default="INV", server_default="INV")
+    receipt_prefix: Mapped[str] = col(default="RCPT", server_default="RCPT")
+    invoice_seq: Mapped[int] = col(default=0, server_default="0")
+    receipt_seq: Mapped[int] = col(default=0, server_default="0")
+    payment_terms_days: Mapped[int] = col(default=7, server_default="7")
+    installment_policy: Mapped[list] = col(JSON, default=list)
+    supported_offline_methods: Mapped[list] = col(
+        JSON, default=lambda: ["cash", "external_upi", "bank_transfer"]
+    )
+    financial_timezone: Mapped[str] = col(
+        default="Asia/Kolkata", server_default="Asia/Kolkata"
+    )
+    __table_args__ = (UniqueConstraint("school_id"),)
+
+
+class Invoice(Tenant, Base):
+    __tablename__ = "invoices"
+    invoice_number: Mapped[str]
+    learner_id: Mapped[UUID]
+    enrollment_id: Mapped[UUID | None]
+    billing_category: Mapped[str] = col(
+        default="course_enrollment", server_default="course_enrollment"
+    )
+    document_status: Mapped[str] = col(default="ISSUED", server_default="ISSUED")
+    currency: Mapped[str] = col(default="INR", server_default="INR")
+    issue_date: Mapped[date] = col(Date)
+    due_date: Mapped[date] = col(Date)
+    subtotal_paise: Mapped[int] = col(default=0, server_default="0")
+    discount_paise: Mapped[int] = col(default=0, server_default="0")
+    tax_paise: Mapped[int] = col(default=0, server_default="0")
+    govt_fee_paise: Mapped[int] = col(default=0, server_default="0")
+    total_paise: Mapped[int] = col(default=0, server_default="0")
+    paid_paise: Mapped[int] = col(default=0, server_default="0")
+    refunded_paise: Mapped[int] = col(default=0, server_default="0")
+    installment_plan: Mapped[list] = col(JSON, default=list)
+    referral_code_id: Mapped[UUID | None]
+    notes: Mapped[str | None]
+    idempotency_key: Mapped[str | None]
+    created_by_member_id: Mapped[UUID]
+    updated: Mapped[datetime] = col(server_default=func.now(), onupdate=func.now())
+    __table_args__ = (
+        UniqueConstraint("school_id", "id"),
+        UniqueConstraint("school_id", "invoice_number"),
+        UniqueConstraint("school_id", "idempotency_key"),
+        ForeignKeyConstraint(
+            ["school_id", "learner_id"], ["learners.school_id", "learners.member_id"]
+        ),
+        ForeignKeyConstraint(
+            ["school_id", "enrollment_id"], ["enrollments.school_id", "enrollments.id"]
+        ),
+        member_fk("created_by_member_id"),
+        CheckConstraint("total_paise >= 0 and paid_paise >= 0 and refunded_paise >= 0"),
+    )
+
+
+class InvoiceLineItem(Tenant, Base):
+    __tablename__ = "invoice_line_items"
+    invoice_id: Mapped[UUID]
+    category: Mapped[str]
+    description: Mapped[str]
+    quantity: Mapped[int] = col(default=1, server_default="1")
+    unit_amount_paise: Mapped[int]
+    tax_rate_bps: Mapped[int] = col(default=0, server_default="0")
+    tax_paise: Mapped[int] = col(default=0, server_default="0")
+    total_paise: Mapped[int]
+    is_government_fee: Mapped[bool] = col(default=False, server_default="false")
+    activity_type: Mapped[str | None]
+    entitlement_delta: Mapped[int] = col(default=0, server_default="0")
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["school_id", "invoice_id"],
+            ["invoices.school_id", "invoices.id"],
+            ondelete="CASCADE",
+        ),
+        CheckConstraint("quantity >= 1"),
+    )
+
+
+class PaymentAttempt(Tenant, Base):
+    __tablename__ = "payment_attempts"
+    invoice_id: Mapped[UUID]
+    learner_id: Mapped[UUID]
+    amount_paise: Mapped[int]
+    currency: Mapped[str] = col(default="INR", server_default="INR")
+    provider: Mapped[str] = col(default="razorpay", server_default="razorpay")
+    gateway_order_id: Mapped[str | None]
+    status: Mapped[str] = col(default="CREATED", server_default="CREATED")
+    idempotency_key: Mapped[str | None]
+    created_by_user_id: Mapped[UUID] = col(ForeignKey("users.id"))
+    metadata_json: Mapped[dict] = col(JSON, default=dict)
+    __table_args__ = (
+        UniqueConstraint("school_id", "id"),
+        UniqueConstraint("gateway_order_id"),
+        UniqueConstraint("school_id", "idempotency_key"),
+        ForeignKeyConstraint(
+            ["school_id", "invoice_id"], ["invoices.school_id", "invoices.id"]
+        ),
+        CheckConstraint("amount_paise > 0"),
+    )
+
+
+class Payment(Tenant, Base):
+    __tablename__ = "payments"
+    receipt_number: Mapped[str]
+    learner_id: Mapped[UUID]
+    invoice_id: Mapped[UUID | None]
+    attempt_id: Mapped[UUID | None]
+    amount_paise: Mapped[int]
+    allocated_paise: Mapped[int] = col(default=0, server_default="0")
+    unapplied_paise: Mapped[int] = col(default=0, server_default="0")
+    currency: Mapped[str] = col(default="INR", server_default="INR")
+    method: Mapped[str]
+    source: Mapped[str]
+    gateway_payment_id: Mapped[str | None]
+    gateway_order_id: Mapped[str | None]
+    external_reference: Mapped[str | None]
+    confirmation_status: Mapped[str] = col(
+        default="CONFIRMED", server_default="CONFIRMED"
+    )
+    received_at: Mapped[datetime] = col(server_default=func.now())
+    recorded_by_member_id: Mapped[UUID | None]
+    collector_member_id: Mapped[UUID | None]
+    notes: Mapped[str | None]
+    idempotency_key: Mapped[str | None]
+    __table_args__ = (
+        UniqueConstraint("school_id", "id"),
+        UniqueConstraint("school_id", "receipt_number"),
+        UniqueConstraint("gateway_payment_id"),
+        UniqueConstraint("school_id", "idempotency_key"),
+        ForeignKeyConstraint(
+            ["school_id", "learner_id"], ["learners.school_id", "learners.member_id"]
+        ),
+        ForeignKeyConstraint(
+            ["school_id", "invoice_id"], ["invoices.school_id", "invoices.id"]
+        ),
+        member_fk("recorded_by_member_id"),
+        member_fk("collector_member_id"),
+        CheckConstraint("amount_paise > 0 and allocated_paise >= 0 and unapplied_paise >= 0"),
+    )
+
+
+class PaymentAllocation(Tenant, Base):
+    __tablename__ = "payment_allocations"
+    payment_id: Mapped[UUID]
+    invoice_id: Mapped[UUID]
+    amount_paise: Mapped[int]
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["school_id", "payment_id"], ["payments.school_id", "payments.id"]
+        ),
+        ForeignKeyConstraint(
+            ["school_id", "invoice_id"], ["invoices.school_id", "invoices.id"]
+        ),
+        CheckConstraint("amount_paise > 0"),
+    )
+
+
+class PaymentWebhookEvent(Base):
+    __tablename__ = "payment_webhook_events"
+    provider: Mapped[str] = col(default="razorpay", server_default="razorpay")
+    event_id: Mapped[str] = col(unique=True)
+    event_type: Mapped[str]
+    gateway_payment_id: Mapped[str | None]
+    gateway_order_id: Mapped[str | None]
+    status: Mapped[str] = col(default="PROCESSED", server_default="PROCESSED")
+    payload: Mapped[dict] = col(JSON, default=dict)
+    error_message: Mapped[str | None]
+    processed_at: Mapped[datetime] = col(server_default=func.now())
+
+
+class Refund(Tenant, Base):
+    __tablename__ = "refunds"
+    payment_id: Mapped[UUID]
+    invoice_id: Mapped[UUID | None]
+    amount_paise: Mapped[int]
+    reason: Mapped[str]
+    method: Mapped[str]
+    status: Mapped[str] = col(default="PROCESSED", server_default="PROCESSED")
+    gateway_refund_id: Mapped[str | None]
+    requested_by_member_id: Mapped[UUID]
+    approved_by_member_id: Mapped[UUID | None]
+    processed_at: Mapped[datetime | None]
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["school_id", "payment_id"], ["payments.school_id", "payments.id"]
+        ),
+        ForeignKeyConstraint(
+            ["school_id", "invoice_id"], ["invoices.school_id", "invoices.id"]
+        ),
+        member_fk("requested_by_member_id"),
+        member_fk("approved_by_member_id"),
+        CheckConstraint("amount_paise > 0"),
+    )
+
+
+class FinancialAdjustment(Tenant, Base):
+    __tablename__ = "financial_adjustments"
+    invoice_id: Mapped[UUID]
+    payment_id: Mapped[UUID | None]
+    adjustment_type: Mapped[str]
+    amount_paise: Mapped[int]
+    reason: Mapped[str]
+    created_by_member_id: Mapped[UUID]
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["school_id", "invoice_id"], ["invoices.school_id", "invoices.id"]
+        ),
+        member_fk("created_by_member_id"),
+        CheckConstraint("amount_paise > 0"),
+    )
+
+
+class FinancialJournalEntry(Tenant, Base):
+    __tablename__ = "financial_journal_entries"
+    reference_type: Mapped[str]
+    reference_id: Mapped[UUID]
+    description: Mapped[str]
+    posted_at: Mapped[datetime] = col(server_default=func.now())
+    __table_args__ = (UniqueConstraint("school_id", "id"),)
+
+
+class FinancialJournalLine(Tenant, Base):
+    __tablename__ = "financial_journal_lines"
+    entry_id: Mapped[UUID]
+    account_code: Mapped[str]
+    debit_paise: Mapped[int] = col(default=0, server_default="0")
+    credit_paise: Mapped[int] = col(default=0, server_default="0")
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["school_id", "entry_id"],
+            ["financial_journal_entries.school_id", "financial_journal_entries.id"],
+            ondelete="CASCADE",
+        ),
+        CheckConstraint("debit_paise >= 0 and credit_paise >= 0"),
+    )
+
+
+class CashHandover(Tenant, Base):
+    __tablename__ = "cash_handovers"
+    collector_member_id: Mapped[UUID]
+    receiver_member_id: Mapped[UUID | None]
+    expected_paise: Mapped[int]
+    actual_paise: Mapped[int | None]
+    difference_paise: Mapped[int | None]
+    status: Mapped[str] = col(default="SUBMITTED", server_default="SUBMITTED")
+    remarks: Mapped[str | None]
+    submitted_at: Mapped[datetime] = col(server_default=func.now())
+    reconciled_at: Mapped[datetime | None]
+    __table_args__ = (
+        UniqueConstraint("school_id", "id"),
+        member_fk("collector_member_id"),
+        member_fk("receiver_member_id"),
+        CheckConstraint("expected_paise >= 0"),
+    )
+
+
+class CashHandoverItem(Tenant, Base):
+    __tablename__ = "cash_handover_items"
+    handover_id: Mapped[UUID]
+    payment_id: Mapped[UUID]
+    amount_paise: Mapped[int]
+    __table_args__ = (
+        UniqueConstraint("school_id", "payment_id"),
+        ForeignKeyConstraint(
+            ["school_id", "handover_id"],
+            ["cash_handovers.school_id", "cash_handovers.id"],
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["school_id", "payment_id"], ["payments.school_id", "payments.id"]
+        ),
+    )
+
+
+class GatewaySettlement(Tenant, Base):
+    __tablename__ = "gateway_settlements"
+    settlement_ref: Mapped[str]
+    settlement_date: Mapped[date] = col(Date)
+    gross_paise: Mapped[int]
+    fee_paise: Mapped[int] = col(default=0, server_default="0")
+    tax_paise: Mapped[int] = col(default=0, server_default="0")
+    refund_deduction_paise: Mapped[int] = col(default=0, server_default="0")
+    net_paise: Mapped[int]
+    source: Mapped[str] = col(default="manual_import", server_default="manual_import")
+    status: Mapped[str] = col(default="RECONCILED", server_default="RECONCILED")
+    __table_args__ = (
+        UniqueConstraint("school_id", "id"),
+        UniqueConstraint("school_id", "settlement_ref"),
+    )
+
+
+class GatewaySettlementItem(Tenant, Base):
+    __tablename__ = "gateway_settlement_items"
+    settlement_id: Mapped[UUID]
+    payment_id: Mapped[UUID | None]
+    gateway_payment_id: Mapped[str]
+    amount_paise: Mapped[int]
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["school_id", "settlement_id"],
+            ["gateway_settlements.school_id", "gateway_settlements.id"],
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["school_id", "payment_id"], ["payments.school_id", "payments.id"]
+        ),
+    )
+
+
+class CompensationRate(Tenant, Base):
+    __tablename__ = "compensation_rates"
+    instructor_id: Mapped[UUID | None]
+    activity_type: Mapped[str]
+    rate_type: Mapped[str] = col(default="per_lesson", server_default="per_lesson")
+    rate_paise: Mapped[int]
+    active: Mapped[bool] = col(default=True, server_default="true")
+    __table_args__ = (
+        UniqueConstraint("school_id", "id"),
+        ForeignKeyConstraint(
+            ["school_id", "instructor_id"],
+            ["instructors.school_id", "instructors.member_id"],
+        ),
+        CheckConstraint("rate_paise >= 0"),
+    )
+
+
+class CompensationStatement(Tenant, Base):
+    __tablename__ = "compensation_statements"
+    instructor_id: Mapped[UUID]
+    period_start: Mapped[date] = col(Date)
+    period_end: Mapped[date] = col(Date)
+    total_paise: Mapped[int] = col(default=0, server_default="0")
+    status: Mapped[str] = col(default="DRAFT", server_default="DRAFT")
+    paid_reference: Mapped[str | None]
+    paid_at: Mapped[datetime | None]
+    __table_args__ = (
+        UniqueConstraint("school_id", "id"),
+        ForeignKeyConstraint(
+            ["school_id", "instructor_id"],
+            ["instructors.school_id", "instructors.member_id"],
+        ),
+    )
+
+
+class InstructorEarning(Tenant, Base):
+    __tablename__ = "instructor_earnings"
+    instructor_id: Mapped[UUID]
+    lesson_id: Mapped[UUID]
+    compensation_rate_id: Mapped[UUID | None]
+    activity_type: Mapped[str]
+    planned_minutes: Mapped[int]
+    actual_minutes: Mapped[int]
+    amount_paise: Mapped[int]
+    status: Mapped[str] = col(default="CALCULATED", server_default="CALCULATED")
+    statement_id: Mapped[UUID | None]
+    approved_by_member_id: Mapped[UUID | None]
+    __table_args__ = (
+        UniqueConstraint("school_id", "lesson_id"),
+        ForeignKeyConstraint(
+            ["school_id", "instructor_id"],
+            ["instructors.school_id", "instructors.member_id"],
+        ),
+        ForeignKeyConstraint(
+            ["school_id", "lesson_id"],
+            ["scheduled_lessons.school_id", "scheduled_lessons.id"],
+        ),
+        ForeignKeyConstraint(
+            ["school_id", "compensation_rate_id"],
+            ["compensation_rates.school_id", "compensation_rates.id"],
+        ),
+        ForeignKeyConstraint(
+            ["school_id", "statement_id"],
+            ["compensation_statements.school_id", "compensation_statements.id"],
+        ),
+        member_fk("approved_by_member_id"),
+        CheckConstraint("amount_paise >= 0"),
+    )

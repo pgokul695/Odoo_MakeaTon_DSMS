@@ -11,6 +11,7 @@ export type ActionIconId =
   | "availability"
   | "fleet"
   | "schedule"
+  | "finance"
   | "route_preview"
   | "garage"
   | "referrals"
@@ -139,6 +140,19 @@ export const ACTION_REGISTRY: RegistryEntry[] = [
     keywords: ["calendar", "lessons", "booking", "dispatch", "reschedule", "recovery"],
     requiredPermissions: ["scheduling.read"],
     requiredCapabilities: ["core.scheduling"],
+    contexts: ["sidebar", "mobile_nav", "quick_link", "command_palette"],
+    mobilePrimary: true,
+  },
+  {
+    id: "finance",
+    label: "Finance",
+    description: "Invoices, Razorpay & cash payments, handovers, and compensation",
+    category: "Navigation",
+    icon: "finance",
+    href: "/finance",
+    keywords: ["invoices", "payments", "razorpay", "upi", "cash", "receipts", "billing"],
+    requiredPermissions: ["finance.pay.self"],
+    requiredCapabilities: ["core.finance"],
     contexts: ["sidebar", "mobile_nav", "quick_link", "command_palette"],
     mobilePrimary: true,
   },

@@ -15,6 +15,7 @@ from app.db.models import (
     Guardian,
     Instructor,
     InventoryPart,
+    Invoice,
     Learner,
     Membership,
     ReferralCode,
@@ -508,9 +509,50 @@ def _search_lessons(
     ]
 
 
+def _search_invoices(
+    db: Session, m: Membership, actor: User, q: str, limit: int
+) -> list[SearchResultItem]:
+    r = roles(db, m)
+    pattern = f"%{q}%"
+    stmt = select(Invoice).filter(
+        Invoice.school_id == m.school_id,
+        Invoice.invoice_number.ilike(pattern),
+    )
+    if r & {"owner", "admin", "office", "instructor"}:
+        pass
+    elif "student" in r:
+        stmt = stmt.filter(Invoice.learner_id == m.id)
+    elif "parent" in r:
+        linked = list(
+            db.scalars(
+                select(Guardian.learner_id).filter_by(
+                    school_id=m.school_id, parent_id=m.id, active=True
+                )
+            ).all()
+        )
+        if not linked:
+            return []
+        stmt = stmt.filter(Invoice.learner_id.in_(linked))
+    else:
+        return []
+    rows = db.scalars(stmt.order_by(Invoice.created.desc()).limit(limit)).all()
+    return [
+        SearchResultItem(
+            entity_type="invoice",
+            entity_id=str(inv.id),
+            title=inv.invoice_number,
+            subtitle=f"Total ₹{inv.total_paise / 100:.0f} · Paid ₹{inv.paid_paise / 100:.0f}",
+            route="/finance",
+            metadata={"billing_category": inv.billing_category},
+        )
+        for inv in rows
+    ]
+
+
 for _builtin in (
     _search_learners,
     _search_lessons,
+    _search_invoices,
     _search_enquiries,
     _search_enrollments,
     _search_vehicles,

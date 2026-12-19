@@ -13,11 +13,13 @@ from app.core.security import correlation
 from app.modules import (
     auth,
     availability,
+    compensation,
     courses,
     crm,
     documents,
     enrollments,
     extensions,
+    finance,
     fleet,
     garage,
     notifications,
@@ -53,6 +55,8 @@ for router in [
     scheduling.router,
     recovery.router,
     scheduling_prep.router,
+    finance.router,
+    compensation.router,
 ]:
     app.include_router(router, prefix="/api/v1")
 

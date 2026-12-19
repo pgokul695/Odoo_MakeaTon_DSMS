@@ -27,6 +27,11 @@ class Settings(BaseSettings):
     routing_fallback_circuity: float = 1.35
     routing_car_speed_kmh: float = 28.0
     routing_scooter_speed_kmh: float = 24.0
+    payment_provider: Literal["razorpay", "test"] = "razorpay"
+    razorpay_mode: Literal["test", "live"] = "test"
+    razorpay_key_id: str = ""
+    razorpay_key_secret: SecretStr = SecretStr("")
+    razorpay_webhook_secret: SecretStr = SecretStr("")
 
     def model_post_init(self, context):
         ZoneInfo(self.default_timezone)

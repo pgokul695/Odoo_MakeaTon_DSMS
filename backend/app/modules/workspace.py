@@ -31,6 +31,7 @@ VALID_ACTION_IDS = frozenset(
         "fleet",
         "route_preview",
         "schedule",
+        "finance",
         "garage",
         "referrals",
         "documents",
@@ -60,6 +61,7 @@ VALID_WIDGET_IDS = frozenset(
         "fleet_overview",
         "availability_overview",
         "schedule_overview",
+        "finance_overview",
         "garage_overview",
     }
 )
@@ -77,6 +79,7 @@ VALID_DESTINATIONS = frozenset(
         "/fleet",
         "/route-preview",
         "/schedule",
+        "/finance",
         "/garage",
         "/referrals",
         "/documents",

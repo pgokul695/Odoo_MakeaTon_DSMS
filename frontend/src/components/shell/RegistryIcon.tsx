@@ -9,6 +9,7 @@ import {
   ClipboardCheck,
   FileSearch,
   GraduationCap,
+  IndianRupee,
   LayoutDashboard,
   MessageSquarePlus,
   RotateCcw,
@@ -49,6 +50,8 @@ export function RegistryIcon({
       return <CalendarClock size={size} aria-hidden />;
     case "schedule":
       return <CalendarCheck size={size} aria-hidden />;
+    case "finance":
+      return <IndianRupee size={size} aria-hidden />;
     case "fleet":
       return <CarFront size={size} aria-hidden />;
     case "route_preview":

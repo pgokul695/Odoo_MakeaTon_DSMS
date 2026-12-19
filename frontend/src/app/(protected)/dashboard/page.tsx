@@ -48,6 +48,7 @@ export default function DashboardPage() {
   const primaryIds = new Set([
     "action_centre",
     "schedule_overview",
+    "finance_overview",
     "fleet_overview",
     "garage_overview",
     "availability_overview",
