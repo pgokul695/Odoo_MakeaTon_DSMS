@@ -60,7 +60,10 @@ export default function PayrollPage() {
   }, [school, enabled]);
 
   useEffect(() => {
-    void load();
+    const t = setTimeout(() => {
+      void load();
+    }, 0);
+    return () => clearTimeout(t);
   }, [load]);
 
   async function runAction(path: string) {

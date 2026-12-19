@@ -270,6 +270,7 @@ export function savePreferences(values: {
   default_destination?: string | null;
   recent_destinations?: RecentDestination[];
   users_view_prefs?: UsersViewPrefs;
+  selected_branch_id?: string | null;
 }) {
   return api("/preferences", values, "PATCH");
 }

@@ -290,7 +290,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     <select
                       className="min-w-0 max-w-44 sm:max-w-52 text-xs py-1 min-h-8"
                       aria-label="Active branch"
-                      value={workspace.preferences.selected_branch_id ?? ""}
+                      value={workspace.workspace_preferences.selected_branch_id ?? ""}
                       disabled={saving}
                       onChange={(e) =>
                         updatePrefs({
