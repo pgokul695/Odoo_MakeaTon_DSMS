@@ -156,10 +156,29 @@ class EnrollmentUpdate(BaseModel):
     status_note: str | None = Field(None, max_length=300)
 
 
+CURRENT_AGREEMENT_VERSION = "v1.0-internal"
+AGREEMENT_TERMS_TEXT = (
+    "1. Training Schedule & Attendance: Practical and theory sessions are scheduled based on instructor "
+    "and vehicle availability and must follow school cancellation notice windows.\n"
+    "2. Fee & Refund Policy: Agreed course fees cover the included sessions in the course package. "
+    "Government licence/test fees are accounted separately where applicable.\n"
+    "3. Safety & Conduct: Learners must carry valid identification/learner licence where required and "
+    "follow instructor safety directions during all vehicle sessions."
+)
+
+
 class AgreementAccept(BaseModel):
     model_config = ConfigDict(extra="forbid")
     signature_name: str = Field(min_length=1, max_length=120)
     accepted_terms: bool
+    agreement_version: str = Field(
+        default=CURRENT_AGREEMENT_VERSION, min_length=1, max_length=40
+    )
+    signer_relationship: Literal["self", "parent", "guardian", "sponsor"] = "self"
+    acknowledgement_method: Literal[
+        "learner_electronic", "parent_electronic", "in_person_recorded"
+    ] | None = None
+    notes: str | None = Field(None, max_length=500)
 
 
 @router.get("")
@@ -485,11 +504,25 @@ def create_enrollment(data: EnrollmentCreate, db: DB, m: Member, actor: Actor):
     return {"id": str(e.id), "enrollment_code": code, "status": e.status}
 
 
+@router.get("/agreement-template")
+def get_agreement_template(db: DB, m: Member):
+    require(m.school_id is not None, 403, "Access denied")
+    return {
+        "agreement_version": CURRENT_AGREEMENT_VERSION,
+        "terms_text": AGREEMENT_TERMS_TEXT,
+    }
+
+
 @router.get("/{enrollment_id}")
 def get_enrollment(enrollment_id: UUID, db: DB, m: Member):
     e = _get_scoped_enrollment(db, m, enrollment_id)
     lr = db.scalar(
         select(Learner).filter_by(school_id=m.school_id, member_id=e.learner_id)
+    )
+    lr_user = db.scalar(
+        select(User)
+        .join(Membership, Membership.user_id == User.id)
+        .filter(Membership.school_id == m.school_id, Membership.id == e.learner_id)
     )
     agreement = db.scalar(
         select(EnrollmentAgreement).filter_by(
@@ -505,6 +538,9 @@ def get_enrollment(enrollment_id: UUID, db: DB, m: Member):
         "id": str(e.id),
         "enrollment_code": e.enrollment_code,
         "learner_id": str(e.learner_id),
+        "learner_name": (
+            lr.display_name if lr and lr.display_name else (lr_user.name if lr_user else None)
+        ),
         "enquiry_id": str(e.enquiry_id) if e.enquiry_id else None,
         "course_id": str(e.course_id),
         "course_snapshot": e.course_snapshot,
@@ -523,11 +559,21 @@ def get_enrollment(enrollment_id: UUID, db: DB, m: Member):
         "notes": e.notes,
         "created": e.created,
         "updated": e.updated,
+        "applicable_agreement": {
+            "agreement_version": CURRENT_AGREEMENT_VERSION,
+            "terms_text": AGREEMENT_TERMS_TEXT,
+        },
         "agreement": {
             "id": str(agreement.id),
             "agreement_version": agreement.agreement_version,
             "terms_snapshot": agreement.terms_snapshot,
             "signature_name": agreement.signature_name,
+            "signer_relationship": (agreement.terms_snapshot or {}).get("signer_relationship", "self"),
+            "acknowledgement_method": (agreement.terms_snapshot or {}).get(
+                "acknowledgement_method", "learner_electronic"
+            ),
+            "recorded_by_name": (agreement.terms_snapshot or {}).get("recorded_by_name"),
+            "notes": (agreement.terms_snapshot or {}).get("notes"),
             "accepted_at": agreement.accepted_at,
         }
         if agreement
@@ -647,9 +693,22 @@ def accept_agreement(
     m: Member,
     actor: Actor,
 ):
-    require(data.accepted_terms, 422, "You must accept the enrollment terms")
+    require(
+        data.accepted_terms,
+        422,
+        "Please confirm that the enrollment terms have been accepted.",
+    )
+    require(
+        data.agreement_version == CURRENT_AGREEMENT_VERSION,
+        409,
+        "The agreement has changed. Review the updated terms before continuing.",
+    )
+    signer_name = data.signature_name.strip()
+    require(bool(signer_name), 422, "Enter the signer's name.")
+
     e = _get_scoped_enrollment(db, m, enrollment_id)
     r = roles(db, m)
+    is_staff = bool(r & {"owner", "admin", "office"})
     is_parent = "parent" in r and db.scalar(
         select(Guardian).filter_by(
             school_id=m.school_id,
@@ -660,30 +719,79 @@ def accept_agreement(
         )
     )
     require(
-        e.learner_id == m.id or bool(is_parent) or bool(r & {"owner", "admin", "office"}),
+        e.learner_id == m.id or bool(is_parent) or is_staff,
         403,
-        "Not authorized to acknowledge this agreement",
+        "You do not have permission to record this acknowledgement.",
     )
+    method = data.acknowledgement_method
+    if method is None:
+        if e.learner_id == m.id:
+            method = "learner_electronic"
+        elif is_staff:
+            method = "in_person_recorded"
+        else:
+            method = "parent_electronic"
+
+    if method == "in_person_recorded":
+        require(
+            is_staff,
+            403,
+            "Only authorized school staff can record an in-person acknowledgement.",
+        )
+    elif method == "learner_electronic":
+        require(
+            e.learner_id == m.id,
+            403,
+            "Administrative recording must use the in-person acknowledgement method.",
+        )
+    elif method == "parent_electronic":
+        require(
+            bool(is_parent) or is_staff,
+            403,
+            "Only an authorized linked parent or guardian can record parent acknowledgement.",
+        )
+
     existing = db.scalar(
         select(EnrollmentAgreement).filter_by(
             school_id=m.school_id, enrollment_id=e.id
         )
     )
-    require(existing is None, 409, "Agreement already acknowledged")
+    require(existing is None, 409, "This agreement has already been acknowledged.")
+
+    actor_user = db.get(User, actor.id)
+    actor_name = actor_user.name if actor_user else "Staff"
 
     agr = EnrollmentAgreement(
         school_id=m.school_id,
         enrollment_id=e.id,
-        agreement_version="v1.0-internal",
+        agreement_version=CURRENT_AGREEMENT_VERSION,
         terms_snapshot={
             "course": e.course_snapshot,
             "agreed_price_paise": e.agreed_price_paise,
-            "acknowledgement_type": "internal_electronic_consent",
+            "acknowledgement_type": method,
+            "acknowledgement_method": method,
+            "signer_relationship": data.signer_relationship,
+            "signer_name": signer_name,
+            "recorded_by_user_id": str(actor.id),
+            "recorded_by_name": actor_name,
+            "notes": data.notes.strip() if data.notes else None,
+            "terms_text": AGREEMENT_TERMS_TEXT,
         },
         accepted_by_user_id=actor.id,
-        signature_name=data.signature_name.strip(),
+        signature_name=signer_name,
     )
     db.add(agr)
+
+    if method == "in_person_recorded":
+        hist_note = (
+            f"Enrollment agreement accepted in person by {signer_name} "
+            f"({data.signer_relationship}) and recorded by {actor_name}."
+        )
+    elif method == "parent_electronic":
+        hist_note = f"Enrollment agreement acknowledged electronically by parent/guardian {signer_name}."
+    else:
+        hist_note = f"Enrollment agreement acknowledged electronically by learner {signer_name}."
+
     if e.status in ("DRAFT", "PENDING_DOCUMENTS", "PENDING_AGREEMENT"):
         old_status = e.status
         e.status = "PENDING_APPROVAL"
@@ -694,11 +802,41 @@ def accept_agreement(
                 from_status=old_status,
                 to_status="PENDING_APPROVAL",
                 changed_by_member_id=m.id,
-                note="Agreement acknowledged",
+                note=hist_note,
             )
         )
-    audit(db, "enrollment.agreement_accepted", e, actor, m.school_id)
-    return {"id": str(agr.id), "status": e.status}
+    else:
+        db.add(
+            EnrollmentStatusHistory(
+                school_id=m.school_id,
+                enrollment_id=e.id,
+                from_status=e.status,
+                to_status=e.status,
+                changed_by_member_id=m.id,
+                note=hist_note,
+            )
+        )
+    audit(
+        db,
+        "enrollment.agreement_accepted",
+        e,
+        actor,
+        m.school_id,
+        agreement_version=CURRENT_AGREEMENT_VERSION,
+        signer_name=signer_name,
+        signer_relationship=data.signer_relationship,
+        acknowledgement_method=method,
+        recorded_by_user_id=str(actor.id),
+    )
+    return {
+        "id": str(agr.id),
+        "status": e.status,
+        "agreement_version": agr.agreement_version,
+        "signature_name": agr.signature_name,
+        "signer_relationship": data.signer_relationship,
+        "acknowledgement_method": method,
+        "recorded_by_name": actor_name,
+    }
 
 
 @router.get("/{enrollment_id}/entitlements")

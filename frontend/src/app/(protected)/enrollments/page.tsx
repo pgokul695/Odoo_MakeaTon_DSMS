@@ -157,9 +157,19 @@ export default function EnrollmentsPage() {
     setError("");
     const fd = new FormData(e.currentTarget);
     try {
+      const tpl = await api<{ agreement_version: string }>(
+        `/schools/${school.id}/enrollments/agreement-template`,
+      );
       await api(`/schools/${school.id}/enrollments/${detail.id}/agreement`, {
-        signature_name: String(fd.get("signature_name") || ""),
+        signature_name: String(fd.get("signature_name") || "").trim(),
         accepted_terms: fd.get("accepted_terms") === "on",
+        agreement_version: tpl.agreement_version,
+        signer_relationship: "self",
+        acknowledgement_method: school.roles.some((r) =>
+          ["owner", "admin", "office"].includes(r),
+        )
+          ? "in_person_recorded"
+          : "learner_electronic",
       });
       await openDetail(detail.id);
       table.refresh();

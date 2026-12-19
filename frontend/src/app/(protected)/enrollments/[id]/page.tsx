@@ -4,9 +4,11 @@ import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { CheckCircle2 } from "lucide-react";
+import {
+  AgreementAcknowledgementDialog,
+  type ApplicableAgreement,
+} from "../../../../components/enrollments/AgreementAcknowledgementDialog";
 import { useWorkspace } from "../../../../components/WorkspaceContext";
-import { Dialog } from "../../../../components/ui/Dialog";
-import { FormField } from "../../../../components/ui/FormLayout";
 import { RecordWorkspace } from "../../../../components/ui/RecordWorkspace";
 import { StatusBadge } from "../../../../components/ui/StatusBadge";
 import { api } from "../../../../lib/api";
@@ -15,6 +17,7 @@ type EnrollmentDetail = {
   id: string;
   enrollment_code: string;
   learner_id: string;
+  learner_name?: string | null;
   course_snapshot: {
     name: string;
     code: string;
@@ -27,10 +30,15 @@ type EnrollmentDetail = {
   status: string;
   pickup_required: boolean;
   pickup_address: string | null;
+  applicable_agreement?: ApplicableAgreement;
   agreement: {
     id: string;
     agreement_version: string;
     signature_name: string;
+    signer_relationship?: string | null;
+    acknowledgement_method?: string | null;
+    recorded_by_name?: string | null;
+    notes?: string | null;
     accepted_at: string;
   } | null;
   status_history: Array<{
@@ -126,26 +134,6 @@ export default function EnrollmentWorkspacePage() {
     }
   }
 
-  async function submitAgreement(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    if (!school || !detail) return;
-    setBusy(true);
-    setError("");
-    const fd = new FormData(e.currentTarget);
-    try {
-      await api(`/schools/${school.id}/enrollments/${detail.id}/agreement`, {
-        signature_name: String(fd.get("signature_name") || "").trim(),
-        agreement_version: "v1",
-      });
-      setShowAgreeDlg(false);
-      await load();
-    } catch (err) {
-      setError((err as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  }
-
   return (
     <div className="grid gap-4">
       <RecordWorkspace
@@ -236,10 +224,29 @@ export default function EnrollmentWorkspacePage() {
             <section className="panel grid gap-2">
               <h2 className="text-base font-semibold">Agreement & status</h2>
               {detail.agreement ? (
-                <p className="text-sm">
-                  Signed by <strong>{detail.agreement.signature_name}</strong> on{" "}
-                  {new Date(detail.agreement.accepted_at).toLocaleString()}.
-                </p>
+                <div className="grid gap-1 text-sm">
+                  <p>
+                    Signed by <strong>{detail.agreement.signature_name}</strong>
+                    {detail.agreement.signer_relationship
+                      ? ` (${detail.agreement.signer_relationship})`
+                      : ""}{" "}
+                    on {new Date(detail.agreement.accepted_at).toLocaleString()}.
+                  </p>
+                  <p className="text-xs text-muted">
+                    Version {detail.agreement.agreement_version}
+                    {detail.agreement.acknowledgement_method
+                      ? ` · ${detail.agreement.acknowledgement_method.replace(/_/g, " ")}`
+                      : ""}
+                    {detail.agreement.recorded_by_name
+                      ? ` · Recorded by ${detail.agreement.recorded_by_name}`
+                      : ""}
+                  </p>
+                  {detail.agreement.notes ? (
+                    <p className="text-xs text-muted">
+                      Notes: {detail.agreement.notes}
+                    </p>
+                  ) : null}
+                </div>
               ) : (
                 <p className="text-sm text-muted">
                   Agreement acknowledgement has not been recorded yet.
@@ -314,29 +321,20 @@ export default function EnrollmentWorkspacePage() {
         )}
       </RecordWorkspace>
 
-      <Dialog
-        open={showAgreeDlg}
-        title="Acknowledge enrollment agreement"
-        onClose={() => setShowAgreeDlg(false)}
-      >
-        <form onSubmit={submitAgreement} className="grid gap-3">
-          <FormField label="Signer full name" required>
-            <input name="signature_name" required placeholder="Full name" />
-          </FormField>
-          <div className="flex justify-end gap-2">
-            <button
-              type="button"
-              className="btn-secondary text-sm"
-              onClick={() => setShowAgreeDlg(false)}
-            >
-              Cancel
-            </button>
-            <button type="submit" className="btn-primary text-sm" disabled={busy}>
-              Save acknowledgement
-            </button>
-          </div>
-        </form>
-      </Dialog>
+      {school && detail && detail.applicable_agreement ? (
+        <AgreementAcknowledgementDialog
+          open={showAgreeDlg}
+          onClose={() => setShowAgreeDlg(false)}
+          schoolId={school.id}
+          enrollmentId={detail.id}
+          learnerName={detail.learner_name || "Learner"}
+          courseName={detail.course_snapshot?.name || "Driving Course"}
+          agreedPricePaise={detail.agreed_price_paise}
+          applicableAgreement={detail.applicable_agreement}
+          userRoles={school.roles ?? []}
+          onSuccess={load}
+        />
+      ) : null}
     </div>
   );
 }

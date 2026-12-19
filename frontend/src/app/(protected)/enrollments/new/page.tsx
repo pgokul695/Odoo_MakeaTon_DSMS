@@ -205,9 +205,19 @@ export default function NewEnrollmentPage() {
       );
 
       if (agreeTerms && signatureName.trim()) {
+        const tpl = await api<{ agreement_version: string }>(
+          `/schools/${school.id}/enrollments/agreement-template`,
+        );
         await api(`/schools/${school.id}/enrollments/${enrollment.id}/agreement`, {
           signature_name: signatureName.trim(),
-          agreement_version: "v1",
+          accepted_terms: true,
+          agreement_version: tpl.agreement_version,
+          signer_relationship: "self",
+          acknowledgement_method: school.roles.some((r) =>
+            ["owner", "admin", "office"].includes(r),
+          )
+            ? "in_person_recorded"
+            : "learner_electronic",
         });
       }
 
