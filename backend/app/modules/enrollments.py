@@ -6,6 +6,7 @@ from fastapi import APIRouter, Query
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 
+from app.core.config import settings as cfg
 from app.core.preferences import (
     InstructorPreference,
     resolve_effective_preference,
@@ -17,6 +18,7 @@ from app.core.security import audit, lock, now, require
 from app.db.models import (
     Course,
     CourseActivityRequirement,
+    EmailDelivery,
     Enquiry,
     EnquiryStatusHistory,
     Enrollment,
@@ -28,9 +30,11 @@ from app.db.models import (
     Instructor,
     Learner,
     Membership,
+    School,
     User,
 )
 from app.db.session import DB
+from app.integrations.email import send_transactional_email, sync_resend_delivery_status
 from app.modules.notifications import notify
 
 router = APIRouter(prefix="/schools/{school_id}/enrollments")
@@ -682,7 +686,97 @@ def update_enrollment(
             entity_type="enrollments",
             entity_id=e.id,
         )
+        if data.status == "ACTIVE":
+            db.commit()
+            _send_enrollment_confirmation_email(db, e)
     return {"ok": True}
+
+
+def _enrollment_recipient(db: DB, e: Enrollment) -> tuple[School | None, User | None]:
+    school = db.get(School, e.school_id)
+    target_member = member(db, e.school_id, e.learner_id)
+    user = db.get(User, target_member.user_id) if target_member else None
+    return school, user
+
+
+def _send_enrollment_agreement_email(
+    db: DB, e: Enrollment, agr: EnrollmentAgreement
+) -> EmailDelivery | None:
+    school, user = _enrollment_recipient(db, e)
+    if not school or not user or not user.email:
+        return None
+    course_name = (e.course_snapshot or {}).get("name") or "Driving Course"
+    ack_date = agr.accepted_at.strftime("%d %b %Y, %H:%M UTC")
+    workspace_url = f"{cfg.frontend_url}/enrollments/{e.id}"
+    next_steps = (
+        "Your enrollment is now pending final approval by the school. "
+        "You can track your documents, lessons, and invoices in your enrollment workspace."
+        if e.status == "PENDING_APPROVAL"
+        else "You can view your enrollment details, schedule, and invoices in your enrollment workspace."
+    )
+    return send_transactional_email(
+        db,
+        event_type="enrollment.agreement_acknowledged",
+        recipient_email=user.email,
+        subject=f"{school.name} · Enrollment Agreement Acknowledged ({e.enrollment_code})",
+        title="Enrollment agreement acknowledged",
+        body=(
+            f"Hello {user.name}, your enrollment agreement for {course_name} "
+            f"at {school.name} has been acknowledged."
+        ),
+        school_id=school.id,
+        school_name=school.name,
+        user_id=user.id,
+        target_type="enrollments",
+        target_id=e.id,
+        details=[
+            ("Driving school", school.name),
+            ("Learner", user.name),
+            ("Enrollment reference", e.enrollment_code),
+            ("Course", course_name),
+            ("Agreement status", f"Acknowledged ({agr.agreement_version})"),
+            ("Signed by", agr.signature_name),
+            ("Acknowledged on", ack_date),
+        ],
+        action_label="Open enrollment workspace",
+        action_url=workspace_url,
+        next_steps=next_steps,
+    )
+
+
+def _send_enrollment_confirmation_email(
+    db: DB, e: Enrollment
+) -> EmailDelivery | None:
+    school, user = _enrollment_recipient(db, e)
+    if not school or not user or not user.email:
+        return None
+    course_name = (e.course_snapshot or {}).get("name") or "Driving Course"
+    workspace_url = f"{cfg.frontend_url}/enrollments/{e.id}"
+    return send_transactional_email(
+        db,
+        event_type="enrollment.confirmed",
+        recipient_email=user.email,
+        subject=f"{school.name} · Enrollment Confirmed ({e.enrollment_code})",
+        title="Enrollment confirmed",
+        body=(
+            f"Hello {user.name}, your enrollment for {course_name} at {school.name} is now active."
+        ),
+        school_id=school.id,
+        school_name=school.name,
+        user_id=user.id,
+        target_type="enrollments",
+        target_id=e.id,
+        details=[
+            ("Driving school", school.name),
+            ("Learner", user.name),
+            ("Enrollment reference", e.enrollment_code),
+            ("Course", course_name),
+            ("Status", "Active"),
+        ],
+        action_label="Open enrollment workspace",
+        action_url=workspace_url,
+        next_steps="You can now schedule your driving lessons and view your course progress.",
+    )
 
 
 @router.post("/{enrollment_id}/agreement", status_code=201)
@@ -828,6 +922,8 @@ def accept_agreement(
         acknowledgement_method=method,
         recorded_by_user_id=str(actor.id),
     )
+    db.commit()
+    delivery = _send_enrollment_agreement_email(db, e, agr)
     return {
         "id": str(agr.id),
         "status": e.status,
@@ -836,6 +932,159 @@ def accept_agreement(
         "signer_relationship": data.signer_relationship,
         "acknowledgement_method": method,
         "recorded_by_name": actor_name,
+        "email_delivery_status": delivery.status if delivery else None,
+        "email_delivery_id": str(delivery.id) if delivery else None,
+    }
+
+
+def _check_resend_authorization_and_cooldown(
+    db: DB, m: Member, e: Enrollment, event_type: str
+) -> None:
+    r = roles(db, m)
+    is_staff = bool(r & {"owner", "admin", "office"})
+    is_parent = "parent" in r and db.scalar(
+        select(Guardian).filter_by(
+            school_id=m.school_id,
+            parent_id=m.id,
+            learner_id=e.learner_id,
+            active=True,
+            can_manage_enrollment=True,
+        )
+    )
+    require(
+        e.learner_id == m.id or bool(is_parent) or is_staff,
+        403,
+        "You do not have permission to resend this email.",
+    )
+    recent = db.scalar(
+        select(EmailDelivery)
+        .filter_by(
+            school_id=m.school_id,
+            target_type="enrollments",
+            target_id=e.id,
+            event_type=event_type,
+        )
+        .order_by(EmailDelivery.created.desc())
+    )
+    if recent and (now() - recent.created).total_seconds() < 60:
+        require(False, 429, "Wait one minute before resending this email.")
+
+
+@router.post("/{enrollment_id}/agreement/resend")
+def resend_agreement_email(
+    enrollment_id: UUID,
+    db: DB,
+    m: Member,
+    actor: Actor,
+):
+    e = _get_scoped_enrollment(db, m, enrollment_id)
+    agr = db.scalar(
+        select(EnrollmentAgreement).filter_by(
+            school_id=m.school_id, enrollment_id=e.id
+        )
+    )
+    require(
+        agr is not None,
+        409,
+        "Enrollment agreement has not been acknowledged yet.",
+    )
+    _check_resend_authorization_and_cooldown(
+        db, m, e, "enrollment.agreement_acknowledged"
+    )
+    delivery = _send_enrollment_agreement_email(db, e, agr)
+    require(delivery is not None, 422, "Learner has no email address configured.")
+    audit(
+        db,
+        "enrollment.agreement_email_resent",
+        e,
+        actor,
+        m.school_id,
+        delivery_id=str(delivery.id),
+        status=delivery.status,
+    )
+    db.commit()
+    return {
+        "delivery_id": str(delivery.id),
+        "status": delivery.status,
+        "provider_message_id": delivery.provider_message_id,
+        "error_message": delivery.error_message,
+    }
+
+
+@router.post("/{enrollment_id}/confirmation/resend")
+def resend_confirmation_email(
+    enrollment_id: UUID,
+    db: DB,
+    m: Member,
+    actor: Actor,
+):
+    e = _get_scoped_enrollment(db, m, enrollment_id)
+    require(
+        e.status == "ACTIVE",
+        409,
+        "Enrollment must be active before sending confirmation.",
+    )
+    _check_resend_authorization_and_cooldown(db, m, e, "enrollment.confirmed")
+    delivery = _send_enrollment_confirmation_email(db, e)
+    require(delivery is not None, 422, "Learner has no email address configured.")
+    audit(
+        db,
+        "enrollment.confirmation_email_resent",
+        e,
+        actor,
+        m.school_id,
+        delivery_id=str(delivery.id),
+        status=delivery.status,
+    )
+    db.commit()
+    return {
+        "delivery_id": str(delivery.id),
+        "status": delivery.status,
+        "provider_message_id": delivery.provider_message_id,
+        "error_message": delivery.error_message,
+    }
+
+
+@router.get("/{enrollment_id}/email-deliveries")
+def list_enrollment_email_deliveries(
+    enrollment_id: UUID,
+    db: DB,
+    m: Member,
+    refresh: bool = Query(False),
+):
+    e = _get_scoped_enrollment(db, m, enrollment_id)
+    rows = db.scalars(
+        select(EmailDelivery)
+        .filter_by(
+            school_id=m.school_id,
+            target_type="enrollments",
+            target_id=e.id,
+        )
+        .order_by(EmailDelivery.created.desc())
+        .limit(25)
+    ).all()
+    if refresh:
+        for row in rows:
+            sync_resend_delivery_status(db, row)
+    return {
+        "items": [
+            {
+                "id": str(row.id),
+                "event_type": row.event_type,
+                "template_id": row.template_id,
+                "recipient_email": row.recipient_email,
+                "subject": row.subject,
+                "provider": row.provider,
+                "provider_message_id": row.provider_message_id,
+                "status": row.status,
+                "error_message": row.error_message,
+                "retry_count": row.retry_count,
+                "attempted_at": row.attempted_at,
+                "delivered_at": row.delivered_at,
+                "created": row.created,
+            }
+            for row in rows
+        ]
     }
 
 

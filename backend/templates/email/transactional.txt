@@ -1,0 +1,11 @@
+{{ school_name or app }} · {{ title }}
+
+{{ body }}
+{% if details %}
+{% for label, value in details %}- {{ label }}: {{ value }}
+{% endfor %}{% endif %}
+{% if next_steps %}{{ next_steps }}
+{% endif %}
+{% if action_url and action_label %}{{ action_label }}: {{ action_url }}
+{% endif %}
+If you have questions, reply to this email or contact {{ school_name or app }} directly.

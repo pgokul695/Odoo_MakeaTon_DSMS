@@ -2057,3 +2057,27 @@ class InterestFormSubmission(Tenant, Base):
             ["referral_codes.school_id", "referral_codes.id"],
         ),
     )
+
+
+class EmailDelivery(Base):
+    __tablename__ = "email_deliveries"
+    school_id: Mapped[UUID | None] = col(ForeignKey("schools.id"))
+    user_id: Mapped[UUID | None] = col(ForeignKey("users.id"))
+    event_type: Mapped[str]
+    template_id: Mapped[str]
+    target_type: Mapped[str | None]
+    target_id: Mapped[UUID | None]
+    recipient_email: Mapped[str]
+    subject: Mapped[str]
+    provider: Mapped[str]
+    provider_message_id: Mapped[str | None]
+    status: Mapped[str] = col(default="QUEUED", server_default="QUEUED")
+    error_message: Mapped[str | None]
+    retry_count: Mapped[int] = col(default=0, server_default="0")
+    attempted_at: Mapped[datetime | None]
+    delivered_at: Mapped[datetime | None]
+    __table_args__ = (
+        CheckConstraint(
+            "status in ('QUEUED','SUBMITTED','SENT','DELIVERED','FAILED','BOUNCED','DELAYED','SKIPPED')"
+        ),
+    )

@@ -31,7 +31,7 @@ from app.db.models import (
     User,
 )
 from app.db.session import DB
-from app.integrations.email import provider as email_provider
+from app.integrations.email import send_transactional_email
 from app.modules.notifications import notify
 
 router = APIRouter()
@@ -765,19 +765,27 @@ def submit_public_interest_form(
     ack_sent = False
     if email:
         try:
-            email_provider.send(
-                {
-                    "to": email,
-                    "subject": f"{school.name} — Enquiry Received ({enq.enquiry_code})",
-                    "html": (
-                        f"<p>Hello {full_name},</p>"
-                        f"<p>{form.success_message}</p>"
-                        f"<p>Reference: <strong>{enq.enquiry_code}</strong></p>"
-                    ),
-                }
+            delivery = send_transactional_email(
+                db,
+                event_type="interest.acknowledged",
+                recipient_email=email,
+                subject=f"{school.name} · Enquiry Received ({enq.enquiry_code})",
+                title="Enquiry received",
+                body=f"Hello {full_name}, {form.success_message}",
+                school_id=school.id,
+                school_name=school.name,
+                target_type="enquiries",
+                target_id=enq.id,
+                details=[
+                    ("Driving school", school.name),
+                    ("Enquiry reference", enq.enquiry_code),
+                ],
+                next_steps="Our admissions team will follow up with you shortly.",
             )
-            ack_sent = True
-            sub.acknowledgement_sent = True
+            ack_sent = delivery.status in ("SUBMITTED", "SENT", "DELIVERED")
+            sub.acknowledgement_sent = ack_sent
+            if not ack_sent and delivery.error_message:
+                sub.acknowledgement_error = delivery.error_message[:200]
         except Exception as exc:
             sub.acknowledgement_error = str(exc)[:200]
 

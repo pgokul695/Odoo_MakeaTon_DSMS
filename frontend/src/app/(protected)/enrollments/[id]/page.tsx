@@ -81,6 +81,7 @@ export default function EnrollmentWorkspacePage() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [showAgreeDlg, setShowAgreeDlg] = useState(false);
+  const [emailNotice, setEmailNotice] = useState("");
 
   const canApprove = school?.permissions.includes("enrollments.approve");
 
@@ -110,7 +111,29 @@ export default function EnrollmentWorkspacePage() {
     const t = setTimeout(() => {
       void load();
     }, 0);
-    return () => clearTimeout(t);
+    async function resendAgreementEmail() {
+    if (!school || !detail) return;
+    setBusy(true);
+    setError("");
+    setEmailNotice("");
+    try {
+      const res = await api<{ status: string; error_message?: string | null }>(
+        `/schools/${school.id}/enrollments/${detail.id}/agreement/resend`,
+        {},
+      );
+      setEmailNotice(
+        res.status === "FAILED"
+          ? `Email failed: ${res.error_message || "provider error"}`
+          : "Acknowledgement confirmation email queued/sent.",
+      );
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return () => clearTimeout(t);
   }, [load]);
 
   if (!school) return null;
@@ -127,6 +150,28 @@ export default function EnrollmentWorkspacePage() {
     try {
       await api(`/schools/${school.id}/enrollments/${detail.id}`, { status }, "PATCH");
       await load();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function resendAgreementEmail() {
+    if (!school || !detail) return;
+    setBusy(true);
+    setError("");
+    setEmailNotice("");
+    try {
+      const res = await api<{ status: string; error_message?: string | null }>(
+        `/schools/${school.id}/enrollments/${detail.id}/agreement/resend`,
+        {},
+      );
+      setEmailNotice(
+        res.status === "FAILED"
+          ? `Email failed: ${res.error_message || "provider error"}`
+          : "Acknowledgement confirmation email queued/sent.",
+      );
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -252,7 +297,20 @@ export default function EnrollmentWorkspacePage() {
                   Agreement acknowledgement has not been recorded yet.
                 </p>
               )}
+              {emailNotice ? (
+                <p className="text-xs text-muted">{emailNotice}</p>
+              ) : null}
               <div className="flex flex-wrap gap-2 mt-2">
+                {detail.agreement ? (
+                  <button
+                    type="button"
+                    className="btn-secondary text-xs"
+                    disabled={busy}
+                    onClick={resendAgreementEmail}
+                  >
+                    Resend acknowledgement email
+                  </button>
+                ) : null}
                 <Link href="/finance" className="btn-secondary text-xs">
                   View invoices & payments
                 </Link>
