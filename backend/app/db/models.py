@@ -2091,3 +2091,48 @@ class EmailDelivery(Base):
             "status in ('QUEUED','SUBMITTED','SENT','DELIVERED','FAILED','BOUNCED','DELAYED','SKIPPED')"
         ),
     )
+
+
+class SimulatorBay(Tenant, Base):
+    __tablename__ = "simulator_bays"
+    branch_id: Mapped[UUID | None]
+    code: Mapped[str]
+    name: Mapped[str]
+    vehicle_category: Mapped[str] = col(default="car", server_default="car")
+    status: Mapped[str] = col(default="ACTIVE", server_default="ACTIVE")
+    notes: Mapped[str | None]
+    __table_args__ = (
+        UniqueConstraint("school_id", "id"),
+        UniqueConstraint("school_id", "code"),
+        CheckConstraint("status in ('ACTIVE','MAINTENANCE','INACTIVE')"),
+    )
+
+
+class SimulatorSession(Tenant, Base):
+    __tablename__ = "simulator_sessions"
+    bay_id: Mapped[UUID]
+    learner_id: Mapped[UUID]
+    enrollment_id: Mapped[UUID | None]
+    instructor_id: Mapped[UUID | None]
+    scheduled_start: Mapped[datetime]
+    scheduled_end: Mapped[datetime]
+    status: Mapped[str] = col(default="SCHEDULED", server_default="SCHEDULED")
+    competency_score: Mapped[int | None]
+    notes: Mapped[str | None]
+    __table_args__ = (
+        CheckConstraint("status in ('SCHEDULED','COMPLETED','CANCELLED','NO_SHOW')"),
+        CheckConstraint("scheduled_end > scheduled_start"),
+        ForeignKeyConstraint(
+            ["school_id", "bay_id"], ["simulator_bays.school_id", "simulator_bays.id"]
+        ),
+        ForeignKeyConstraint(
+            ["school_id", "learner_id"], ["learners.school_id", "learners.member_id"]
+        ),
+        ForeignKeyConstraint(
+            ["school_id", "enrollment_id"], ["enrollments.school_id", "enrollments.id"]
+        ),
+        ForeignKeyConstraint(
+            ["school_id", "instructor_id"],
+            ["instructors.school_id", "instructors.member_id"],
+        ),
+    )

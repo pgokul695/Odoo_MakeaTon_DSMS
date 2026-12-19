@@ -44,6 +44,7 @@ from app.modules import (
     scheduling_prep,
     schools,
     search,
+    simulators,
     transport,
     workspace,
 )
@@ -70,6 +71,7 @@ for router in [
     scheduling.router,
     recovery.router,
     scheduling_prep.router,
+    simulators.router,
     finance.router,
     compensation.router,
     learning.router,

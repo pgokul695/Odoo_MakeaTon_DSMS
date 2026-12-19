@@ -62,8 +62,9 @@ EXTENSIONS: dict[str, ExtensionDefinition] = {
         id="simulator",
         name="Simulator Management",
         description="Driving simulator bays, session booking, and competency tracking.",
-        status="planned",
+        status="available",
         capabilities=("simulator.sessions",),
+        permissions=("simulator.read", "simulator.manage"),
     ),
     "referrals_advanced": ExtensionDefinition(
         id="referrals_advanced",
