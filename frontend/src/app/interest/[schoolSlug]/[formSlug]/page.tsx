@@ -3,6 +3,7 @@
 import { useParams, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { CheckCircle2 } from "lucide-react";
+import { PhoneInput } from "../../../../components/ui/PhoneInput";
 
 type PublicField = {
   key: string;
@@ -218,6 +219,12 @@ export default function PublicInterestFormPage() {
                         required={fld.required}
                         value={val}
                         onChange={(e) => setVal(e.target.value)}
+                      />
+                    ) : fld.key === "phone" ? (
+                      <PhoneInput
+                        required={fld.required}
+                        value={val}
+                        onChange={(nextVal) => setVal(nextVal)}
                       />
                     ) : fld.key === "additional_notes" ? (
                       <textarea

@@ -12,8 +12,14 @@ import {
   useUnsavedChanges,
 } from "../../../../components/ui/FormLayout";
 import { SearchableSelect } from "../../../../components/ui/SearchableSelect";
+import { PhoneInput } from "../../../../components/ui/PhoneInput";
 import { LearnerSummary, api } from "../../../../lib/api";
 import { INSTRUCTOR_PREFERENCE_OPTIONS } from "../../../../lib/preferences";
+import {
+  parseStructuredError,
+  validateEmail,
+  validatePhone,
+} from "../../../../lib/validation";
 
 type CourseOpt = {
   id: string;
@@ -74,6 +80,7 @@ export default function NewEnrollmentPage() {
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
 
   useUnsavedChanges(Boolean(newName || selectedLearnerId || courseId));
 
@@ -125,6 +132,7 @@ export default function NewEnrollmentPage() {
     e.preventDefault();
     if (!school || submitting) return;
     setError("");
+    setFieldErrors({});
     if (!courseId) {
       setError("Please select a course before creating the enrollment.");
       return;
@@ -133,9 +141,18 @@ export default function NewEnrollmentPage() {
       setError("Please search and select a learner, or switch to New learner.");
       return;
     }
-    if (learnerMode === "new" && !newName.trim()) {
-      setError("Learner full name is required.");
-      return;
+    if (learnerMode === "new") {
+      const nextErrs: Record<string, string> = {};
+      if (!newName.trim()) nextErrs.name = "Learner full name is required.";
+      const pErr = validatePhone(newPhone, !newEmail.trim());
+      if (pErr) nextErrs.phone = pErr;
+      const eErr = validateEmail(newEmail, false);
+      if (eErr) nextErrs.email = eErr;
+      if (Object.keys(nextErrs).length > 0) {
+        setFieldErrors(nextErrs);
+        setError(Object.values(nextErrs)[0]);
+        return;
+      }
     }
     if (agreeTerms && !signatureName.trim()) {
       setError("Enter a signature name to acknowledge the enrollment agreement.");
@@ -144,25 +161,21 @@ export default function NewEnrollmentPage() {
 
     setSubmitting(true);
     try {
-      let targetLearnerId = selectedLearnerId;
-      if (learnerMode === "new") {
-        const createdLearner = await api<{ id: string }>(
-          `/schools/${school.id}/learners`,
-          {
-            name: newName.trim(),
-            email: newEmail.trim() || null,
-            phone: newPhone.trim() || null,
-            pickup_required: pickupRequired,
-            pickup_address: pickupAddress.trim() || null,
-          },
-        );
-        targetLearnerId = createdLearner.id;
-      }
-
       const enrollment = await api<{ id: string }>(
         `/schools/${school.id}/enrollments`,
         {
-          learner_id: targetLearnerId,
+          ...(learnerMode === "existing"
+            ? { learner_id: selectedLearnerId }
+            : {
+                new_learner: {
+                  name: newName.trim(),
+                  email: newEmail.trim() || null,
+                  phone: newPhone.trim() || null,
+                  pickup_required: pickupRequired,
+                  pickup_address: pickupAddress.trim() || null,
+                  instructor_preference: instructorPreference,
+                },
+              }),
           course_id: courseId,
           enquiry_id: enquiry?.id || null,
           pickup_required: pickupRequired,
@@ -180,7 +193,11 @@ export default function NewEnrollmentPage() {
 
       router.push(`/enrollments/${enrollment.id}`);
     } catch (err) {
-      setError((err as Error).message);
+      const parsed = parseStructuredError(err);
+      if (parsed.field) {
+        setFieldErrors((prev) => ({ ...prev, [parsed.field!]: parsed.message }));
+      }
+      setError(parsed.message);
       setSubmitting(false);
     }
   }
@@ -252,26 +269,40 @@ export default function NewEnrollmentPage() {
               </FormField>
             ) : (
               <>
-                <FormField label="Full name" required>
+                <FormField label="Full name" required error={fieldErrors.name}>
                   <input
                     required
                     value={newName}
-                    onChange={(e) => setNewName(e.target.value)}
+                    onChange={(e) => {
+                      setNewName(e.target.value);
+                      setFieldErrors((prev) => ({ ...prev, name: "" }));
+                    }}
                     placeholder="Learner full name"
                   />
                 </FormField>
                 <FormField label="Phone">
-                  <input
+                  <PhoneInput
                     value={newPhone}
-                    onChange={(e) => setNewPhone(e.target.value)}
-                    placeholder="+91 98765 43210"
+                    onChange={(val) => {
+                      setNewPhone(val);
+                      setFieldErrors((prev) => ({ ...prev, phone: "" }));
+                    }}
+                    error={fieldErrors.phone}
+                    placeholder="98765 43210"
                   />
                 </FormField>
-                <FormField label="Email (for account invitation)">
+                <FormField label="Email (for account invitation)" error={fieldErrors.email}>
                   <input
                     type="email"
                     value={newEmail}
-                    onChange={(e) => setNewEmail(e.target.value)}
+                    onChange={(e) => {
+                      setNewEmail(e.target.value);
+                      setFieldErrors((prev) => ({ ...prev, email: "" }));
+                    }}
+                    onBlur={() => {
+                      const msg = validateEmail(newEmail, false);
+                      if (msg) setFieldErrors((prev) => ({ ...prev, email: msg }));
+                    }}
                     placeholder="learner@example.com"
                   />
                 </FormField>

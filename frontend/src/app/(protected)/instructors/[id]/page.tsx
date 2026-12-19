@@ -12,6 +12,7 @@ import {
   useUnsavedChanges,
 } from "../../../../components/ui/FormLayout";
 import { RecordWorkspace } from "../../../../components/ui/RecordWorkspace";
+import { PhoneInput } from "../../../../components/ui/PhoneInput";
 import { StatusBadge } from "../../../../components/ui/StatusBadge";
 import { api } from "../../../../lib/api";
 import {
@@ -271,10 +272,10 @@ export default function InstructorWorkspacePage() {
               />
             </FormField>
             <FormField label="Phone">
-              <input
+              <PhoneInput
                 value={phone}
-                onChange={(e) => {
-                  setPhone(e.target.value);
+                onChange={(val) => {
+                  setPhone(val);
                   setDirty(true);
                 }}
                 disabled={!canEdit}

@@ -1,13 +1,21 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { FileUp, UserCheck } from "lucide-react";
+import { FileUp, Plus, UserCheck } from "lucide-react";
 import { useWorkspace } from "../../../components/WorkspaceContext";
 import { DataTable } from "../../../components/ui/DataTable";
+import { Dialog } from "../../../components/ui/Dialog";
 import { Drawer } from "../../../components/ui/Drawer";
+import { PhoneInput } from "../../../components/ui/PhoneInput";
 import { StatusBadge } from "../../../components/ui/StatusBadge";
 import { Member, api } from "../../../lib/api";
+import { INSTRUCTOR_PREFERENCE_OPTIONS } from "../../../lib/preferences";
 import { useServerTable } from "../../../lib/useServerTable";
+import {
+  parseStructuredError,
+  validateEmail,
+  validatePhone,
+} from "../../../lib/validation";
 
 type LearnerDirectoryRow = {
   id: string;
@@ -86,6 +94,18 @@ export default function LearnersPage() {
   const [docCategory, setDocCategory] = useState("identity_proof");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+
+  const [showCreate, setShowCreate] = useState(false);
+  const [newName, setNewName] = useState("");
+  const [newPhone, setNewPhone] = useState("");
+  const [newEmail, setNewEmail] = useState("");
+  const [newPref, setNewPref] = useState("no_preference");
+  const [sendInvite, setSendInvite] = useState(false);
+  const [createErrors, setCreateErrors] = useState<Record<string, string>>({});
+
+  const canCreate = Boolean(
+    school?.roles.some((r) => ["owner", "admin", "office"].includes(r)),
+  );
 
   const selectedParam = searchParams.get("selected");
   const canReviewDocs = school?.permissions.includes("documents.review");
@@ -265,6 +285,49 @@ export default function LearnersPage() {
     }
   }
 
+  async function createLearner(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (!school || saving) return;
+    setError("");
+    const nextErrs: Record<string, string> = {};
+    if (!newName.trim()) nextErrs.name = "Full name is required.";
+    const pErr = validatePhone(newPhone, !newEmail.trim());
+    if (pErr) nextErrs.phone = pErr;
+    const eErr = validateEmail(newEmail, sendInvite);
+    if (eErr) nextErrs.email = eErr;
+    if (Object.keys(nextErrs).length > 0) {
+      setCreateErrors(nextErrs);
+      return;
+    }
+
+    setSaving(true);
+    try {
+      await api(`/schools/${school.id}/learners`, {
+        name: newName.trim(),
+        phone: newPhone.trim() || null,
+        email: newEmail.trim() || null,
+        instructor_preference: newPref,
+        send_invitation: sendInvite,
+      });
+      setShowCreate(false);
+      setNewName("");
+      setNewPhone("");
+      setNewEmail("");
+      setNewPref("no_preference");
+      setSendInvite(false);
+      setCreateErrors({});
+      table.refresh();
+    } catch (err) {
+      const parsed = parseStructuredError(err);
+      setCreateErrors((prev) => ({
+        ...prev,
+        [parsed.field || "form"]: parsed.message,
+      }));
+    } finally {
+      setSaving(false);
+    }
+  }
+
   const apiBase =
     process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api/v1";
 
@@ -277,6 +340,18 @@ export default function LearnersPage() {
             {table.total} learner{table.total === 1 ? "" : "s"} at {school.name}
           </p>
         </div>
+        {canCreate && (
+          <button
+            type="button"
+            className="btn-primary text-xs"
+            onClick={() => {
+              setCreateErrors({});
+              setShowCreate(true);
+            }}
+          >
+            <Plus size={15} /> New learner
+          </button>
+        )}
       </div>
 
       {error && <p role="alert">{error}</p>}
@@ -638,6 +713,93 @@ export default function LearnersPage() {
           </div>
         )}
       </Drawer>
+
+      <Dialog
+        open={showCreate}
+        title="New learner"
+        description="Create a learner profile. Provide at least a phone number or email address."
+        onClose={() => setShowCreate(false)}
+      >
+        <form onSubmit={createLearner} className="grid gap-3">
+          {createErrors.form && <p role="alert">{createErrors.form}</p>}
+          <label className="grid gap-1 text-sm">
+            <span>Full name *</span>
+            <input
+              required
+              value={newName}
+              onChange={(e) => {
+                setNewName(e.target.value);
+                setCreateErrors((p) => ({ ...p, name: "" }));
+              }}
+              placeholder="Learner full name"
+            />
+            {createErrors.name && (
+              <span className="text-xs text-[var(--error)]">{createErrors.name}</span>
+            )}
+          </label>
+          <div className="grid gap-1 text-sm">
+            <span className="font-semibold">Phone</span>
+            <PhoneInput
+              value={newPhone}
+              onChange={(val) => {
+                setNewPhone(val);
+                setCreateErrors((p) => ({ ...p, phone: "" }));
+              }}
+              error={createErrors.phone}
+            />
+          </div>
+          <label className="grid gap-1 text-sm">
+            <span>Email {sendInvite ? "*" : "(optional)"}</span>
+            <input
+              type="email"
+              required={sendInvite}
+              value={newEmail}
+              onChange={(e) => {
+                setNewEmail(e.target.value);
+                setCreateErrors((p) => ({ ...p, email: "" }));
+              }}
+              onBlur={() => {
+                const msg = validateEmail(newEmail, sendInvite);
+                if (msg) setCreateErrors((p) => ({ ...p, email: msg }));
+              }}
+              placeholder="learner@example.com"
+            />
+            {createErrors.email && (
+              <span className="text-xs text-[var(--error)]">{createErrors.email}</span>
+            )}
+          </label>
+          <label className="grid gap-1 text-sm">
+            <span>Instructor preference</span>
+            <select value={newPref} onChange={(e) => setNewPref(e.target.value)}>
+              {INSTRUCTOR_PREFERENCE_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="inline-flex items-center gap-2 text-xs font-normal">
+            <input
+              type="checkbox"
+              checked={sendInvite}
+              onChange={(e) => setSendInvite(e.target.checked)}
+            />
+            <span>Send account invitation email now</span>
+          </label>
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              className="btn-secondary text-xs"
+              onClick={() => setShowCreate(false)}
+            >
+              Cancel
+            </button>
+            <button type="submit" className="btn-primary text-xs" disabled={saving}>
+              {saving ? "Creating…" : "Create learner"}
+            </button>
+          </div>
+        </form>
+      </Dialog>
     </div>
   );
 }

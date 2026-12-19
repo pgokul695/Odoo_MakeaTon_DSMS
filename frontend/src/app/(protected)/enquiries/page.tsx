@@ -6,6 +6,7 @@ import { useWorkspace } from "../../../components/WorkspaceContext";
 import { InterestFormsManager } from "../../../components/crm/InterestFormsManager";
 import { DataTable } from "../../../components/ui/DataTable";
 import { Drawer } from "../../../components/ui/Drawer";
+import { PhoneInput } from "../../../components/ui/PhoneInput";
 import { StatusBadge } from "../../../components/ui/StatusBadge";
 import { LearnerSummary, api } from "../../../lib/api";
 import { useServerTable } from "../../../lib/useServerTable";
@@ -73,6 +74,7 @@ export default function EnquiriesPage() {
     },
   });
   const [creating, setCreating] = useState(false);
+  const [newEnqPhone, setNewEnqPhone] = useState("");
   const [dupes, setDupes] = useState<DuplicateHint | null>(null);
   const [detail, setDetail] = useState<EnquiryDetail | null>(null);
   const [courses, setCourses] = useState<CourseOpt[]>([]);
@@ -164,7 +166,7 @@ export default function EnquiriesPage() {
     try {
       await api(`/schools/${school.id}/enquiries`, {
         name: String(fd.get("name") || ""),
-        phone: String(fd.get("phone") || "") || null,
+        phone: newEnqPhone.trim() || null,
         email: String(fd.get("email") || "") || null,
         source: String(fd.get("source") || "office"),
         preferred_contact: String(fd.get("preferred_contact") || "phone"),
@@ -174,6 +176,7 @@ export default function EnquiriesPage() {
         notes: String(fd.get("notes") || "") || null,
       });
       setCreating(false);
+      setNewEnqPhone("");
       setDupes(null);
       await loadList();
     } catch (err) {
@@ -468,10 +471,10 @@ export default function EnquiriesPage() {
             Full name
             <input required name="name" />
           </label>
-          <label>
-            Phone
-            <input name="phone" />
-          </label>
+          <div className="grid gap-1">
+            <span className="text-sm font-semibold">Phone</span>
+            <PhoneInput value={newEnqPhone} onChange={setNewEnqPhone} />
+          </div>
           <label>
             Email
             <input type="email" name="email" />

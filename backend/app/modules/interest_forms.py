@@ -9,6 +9,10 @@ from fastapi import APIRouter, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, or_, select
 
+from app.core.contact_validation import (
+    validate_and_normalize_email,
+    validate_and_normalize_phone,
+)
 from app.core.pagination import paginate_scalars, resolve_sort
 from app.core.permissions import Actor, Member, roles
 from app.core.preferences import normalize_instructor_preference
@@ -607,14 +611,9 @@ def submit_public_interest_form(
         sanitized_answers[key] = val
 
     full_name = sanitized_answers.get("full_name") or ""
-    phone = sanitized_answers.get("phone")
-    email = sanitized_answers.get("email")
-    if email:
-        email = email.lower()
-        require("@" in email and "." in email.split("@")[-1], 400, "Enter a valid email address")
-    phone_norm = _normalize_phone(phone)
-    if phone:
-        require(phone_norm is not None, 400, "Enter a valid phone number")
+    phone = validate_and_normalize_phone(sanitized_answers.get("phone"), field="phone")
+    email = validate_and_normalize_email(sanitized_answers.get("email"), field="email")
+    phone_norm = phone
 
     course_id: UUID | None = None
     course_raw = sanitized_answers.get("interested_course")

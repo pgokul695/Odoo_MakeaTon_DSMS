@@ -9,6 +9,11 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
+from app.core.contact_validation import (
+    normalize_phone_lookup,
+    validate_and_normalize_email,
+    validate_and_normalize_phone,
+)
 from app.core.pagination import paginate_scalars, resolve_sort
 from app.core.permissions import Actor, Member, member, roles
 from app.core.preferences import InstructorPreference, normalize_instructor_preference
@@ -56,10 +61,7 @@ ALLOWED_TRANSITIONS: dict[str, set[str]] = {
 
 
 def normalize_phone(phone: str | None) -> str | None:
-    if not phone:
-        return None
-    digits = re.sub(r"\D+", "", phone)
-    return digits[-10:] if len(digits) >= 10 else (digits or None)
+    return normalize_phone_lookup(phone)
 
 
 def find_duplicates(
@@ -362,8 +364,8 @@ def create_enquiry(data: EnquiryCreate, db: DB, m: Member, actor: Actor):
         require(ref is not None, 404, "Invalid or inactive referral code")
         ref_id = ref.id
 
-    phone_norm = normalize_phone(data.phone)
-    email_norm = data.email.strip().lower() if data.email else None
+    phone_norm = validate_and_normalize_phone(data.phone, field="phone")
+    email_norm = validate_and_normalize_email(data.email, field="email")
     contact_conds = []
     if phone_norm:
         contact_conds.append(Enquiry.phone_normalized == phone_norm)
@@ -414,7 +416,7 @@ def create_enquiry(data: EnquiryCreate, db: DB, m: Member, actor: Actor):
         school_id=m.school_id,
         enquiry_code=code,
         name=data.name.strip(),
-        phone=data.phone.strip() if data.phone else None,
+        phone=phone_norm,
         phone_normalized=phone_norm,
         email=email_norm,
         preferred_contact=data.preferred_contact,

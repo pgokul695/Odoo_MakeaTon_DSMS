@@ -120,7 +120,8 @@ def _get_scoped_enrollment(db: DB, m: Member, enrollment_id: UUID) -> Enrollment
 
 class EnrollmentCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    learner_id: UUID
+    learner_id: UUID | None = None
+    new_learner: dict | None = None
     course_id: UUID
     enquiry_id: UUID | None = None
     pickup_required: bool | None = None
@@ -326,18 +327,32 @@ def list_enrollments_paged(
 def create_enrollment(data: EnrollmentCreate, db: DB, m: Member, actor: Actor):
     r = roles(db, m)
     privileged = bool(r & {"owner", "admin", "office"})
-    p = learner(db, m, data.learner_id)
+    target_learner_id = data.learner_id
+    if target_learner_id is None:
+        require(
+            data.new_learner is not None and privileged,
+            422,
+            "Provide an existing learner or new learner details.",
+        )
+        from app.modules.schools import LearnerCreateInput, create_learner_profile
+
+        created_lr = create_learner_profile(
+            LearnerCreateInput.model_validate(data.new_learner), db, m, actor
+        )
+        target_learner_id = UUID(created_lr["id"])
+
+    p = learner(db, m, target_learner_id)
     if not privileged:
         is_parent = "parent" in r and db.scalar(
             select(Guardian).filter_by(
                 school_id=m.school_id,
                 parent_id=m.id,
-                learner_id=data.learner_id,
+                learner_id=target_learner_id,
                 active=True,
                 can_manage_enrollment=True,
             )
         )
-        require(data.learner_id == m.id or bool(is_parent), 403, "Cannot create enrollment")
+        require(target_learner_id == m.id or bool(is_parent), 403, "Cannot create enrollment")
 
     c = db.scalar(
         select(Course).filter_by(
@@ -349,7 +364,7 @@ def create_enrollment(data: EnrollmentCreate, db: DB, m: Member, actor: Actor):
     dup_enr = db.scalar(
         select(Enrollment).filter(
             Enrollment.school_id == m.school_id,
-            Enrollment.learner_id == data.learner_id,
+            Enrollment.learner_id == target_learner_id,
             Enrollment.course_id == data.course_id,
             Enrollment.status.in_(["DRAFT", "PENDING_REVIEW", "ACTIVE"]),
         )
@@ -416,7 +431,7 @@ def create_enrollment(data: EnrollmentCreate, db: DB, m: Member, actor: Actor):
     e = Enrollment(
         school_id=m.school_id,
         enrollment_code=code,
-        learner_id=data.learner_id,
+        learner_id=target_learner_id,
         enquiry_id=enq.id if enq else None,
         course_id=c.id,
         referral_code_id=enq.referral_code_id if enq else None,

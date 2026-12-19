@@ -1,11 +1,17 @@
 from datetime import date
+from secrets import token_urlsafe
 from typing import Literal
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import String, case, cast, func, or_, select
 
+from app.core.contact_validation import (
+    raise_field_error,
+    validate_and_normalize_email,
+    validate_and_normalize_phone,
+)
 from app.core.pagination import paginate_rows, resolve_sort
 from app.core.permissions import (
     Actor,
@@ -17,7 +23,7 @@ from app.core.permissions import (
     member,
     roles,
 )
-from app.core.security import audit, lock, now, require
+from app.core.security import audit, hasher, lock, now, require
 from app.core.preferences import (
     InstructorPreference,
     instructor_matches_preference,
@@ -136,6 +142,177 @@ def change(mid: UUID, data: Change, db: DB, m: Manager, actor: Actor):
             entity_id=t.id,
         )
     return {"ok": True}
+
+
+class LearnerCreateInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: str = Field(..., min_length=1, max_length=120)
+    email: str | None = Field(None, max_length=160)
+    phone: str | None = Field(None, max_length=32)
+    preferred_contact: Literal["phone", "whatsapp", "email", "walk_in"] = "phone"
+    vehicle_interest: str | None = Field(None, max_length=80)
+    pickup_required: bool = False
+    pickup_address: str | None = Field(None, max_length=300)
+    instructor_preference: InstructorPreference = "no_preference"
+    default_region: str = Field("IN", min_length=2, max_length=4)
+    send_invitation: bool = False
+    parent_id: UUID | None = None
+    notes: str | None = Field(None, max_length=1000)
+
+
+@router.post("/learners", status_code=201)
+def create_learner_profile(
+    data: LearnerCreateInput,
+    db: DB,
+    m: Member,
+    actor: Actor,
+):
+    sid = m.school_id
+    r = roles(db, m)
+    require(bool(r & {"owner", "admin", "office"}), 403, "Only school staff can create learners")
+    lock(db, f"learner-create:{sid}")
+
+    email_norm = validate_and_normalize_email(data.email, field="email")
+    phone_e164 = validate_and_normalize_phone(
+        data.phone, default_region=data.default_region, field="phone"
+    )
+    if not email_norm and not phone_e164:
+        raise_field_error(
+            "phone",
+            "CONTACT_REQUIRED",
+            "Provide either a valid phone number or email address for the learner.",
+        )
+
+    if phone_e164:
+        dup_phone = db.scalar(
+            select(Learner.member_id)
+            .join(
+                Membership,
+                (Membership.school_id == Learner.school_id)
+                & (Membership.id == Learner.member_id),
+            )
+            .join(User, User.id == Membership.user_id)
+            .filter(
+                Learner.school_id == sid,
+                or_(Learner.phone == phone_e164, User.phone == phone_e164),
+            )
+        )
+        if dup_phone is not None:
+            raise_field_error(
+                "phone",
+                "DUPLICATE_LEARNER",
+                "A learner with this phone number already exists in this school.",
+                status_code=409,
+                extra={"existing_learner_id": str(dup_phone)},
+            )
+
+    u: User | None = None
+    if email_norm:
+        u = db.scalar(select(User).filter(User.email == email_norm))
+        if u is not None:
+            existing_mem = db.scalar(
+                select(Membership).filter_by(school_id=sid, user_id=u.id)
+            )
+            if existing_mem is not None:
+                existing_lr = db.scalar(
+                    select(Learner).filter_by(school_id=sid, member_id=existing_mem.id)
+                )
+                if existing_lr is not None:
+                    raise_field_error(
+                        "email",
+                        "DUPLICATE_LEARNER",
+                        "A learner with this email address already exists in this school.",
+                        status_code=409,
+                        extra={"existing_learner_id": str(existing_lr.member_id)},
+                    )
+    if u is None:
+        synthetic_email = email_norm or f"learner-{uuid4().hex[:12]}@no-login.firstgear.invalid"
+        u = User(
+            email=synthetic_email,
+            name=data.name.strip(),
+            phone=phone_e164,
+            password_hash=hasher.hash(token_urlsafe(24)),
+            verified=False,
+            active=True,
+        )
+        db.add(u)
+        db.flush()
+
+    mem = db.scalar(select(Membership).filter_by(school_id=sid, user_id=u.id))
+    if mem is None:
+        mem = Membership(school_id=sid, user_id=u.id, active=True)
+        db.add(mem)
+        db.flush()
+    else:
+        mem.active = True
+
+    has_student_role = db.scalar(
+        select(Role.id).filter_by(school_id=sid, member_id=mem.id, role="student")
+    )
+    if has_student_role is None:
+        db.add(Role(school_id=sid, member_id=mem.id, role="student"))
+
+    lr_code = f"LRN-{str(mem.id)[:8].upper()}"
+    lr_obj = Learner(
+        school_id=sid,
+        member_id=mem.id,
+        display_name=data.name.strip(),
+        learner_code=lr_code,
+        phone=phone_e164,
+        email=email_norm,
+        preferred_contact=data.preferred_contact,
+        vehicle_interest=data.vehicle_interest,
+        pickup_required=data.pickup_required,
+        pickup_address=data.pickup_address.strip() if data.pickup_address else None,
+        instructor_preference=data.instructor_preference,
+        notes=data.notes.strip() if data.notes else None,
+    )
+    db.add(lr_obj)
+    db.flush()
+
+    if data.parent_id is not None:
+        parent_mem = member(db, sid, data.parent_id)
+        require(parent_mem.active, 409, "Parent membership is inactive")
+        existing_link = db.scalar(
+            select(Guardian.id).filter_by(
+                school_id=sid, parent_id=data.parent_id, learner_id=mem.id
+            )
+        )
+        if existing_link is None:
+            db.add(
+                Guardian(
+                    school_id=sid,
+                    parent_id=data.parent_id,
+                    learner_id=mem.id,
+                    active=True,
+                )
+            )
+
+    invited = False
+    if data.send_invitation and email_norm and not u.verified:
+        send_invite(
+            db,
+            Token(
+                school_id=sid,
+                email=email_norm,
+                kind="invite",
+                role="student",
+                inviter=m.id,
+            ),
+            actor,
+        )
+        invited = True
+
+    audit(db, "learner.created", lr_obj, actor, sid, invited=invited)
+    return {
+        "id": str(mem.id),
+        "name": lr_obj.display_name,
+        "learner_code": lr_code,
+        "email": email_norm,
+        "phone": phone_e164,
+        "instructor_preference": lr_obj.instructor_preference,
+        "invited": invited,
+    }
 
 
 @router.get("/learners")
@@ -942,8 +1119,6 @@ def update_learner_profile(
     for field in (
         "display_name",
         "dob",
-        "phone",
-        "email",
         "address",
         "preferred_contact",
         "driving_experience",
@@ -955,6 +1130,10 @@ def update_learner_profile(
     ):
         if field in data.model_fields_set:
             setattr(p, field, getattr(data, field))
+    if "phone" in data.model_fields_set:
+        p.phone = validate_and_normalize_phone(data.phone, field="phone")
+    if "email" in data.model_fields_set:
+        p.email = validate_and_normalize_email(data.email, field="email")
 
     if not p.learner_code:
         p.learner_code = f"LRN-{str(mid)[:8].upper()}"
@@ -1231,6 +1410,8 @@ def update_instructor(
                 inst.gender = normalize_gender(data.gender)
             except ValueError as exc:
                 require(False, 422, str(exc))
+        elif field == "phone":
+            inst.phone = validate_and_normalize_phone(data.phone, field="phone")
         else:
             setattr(inst, field, getattr(data, field))
     audit(db, "instructor.profile_updated", inst, actor, m.school_id)

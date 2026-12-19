@@ -144,6 +144,7 @@ export class ApiError extends Error {
     message: string,
     public status: number,
     public code?: string,
+    public field?: string,
   ) {
     super(message);
   }
@@ -242,7 +243,12 @@ export async function api<T = unknown>(
             : typeof detail === "string"
               ? detail
               : detail?.message || "Request unsuccessful. Please try again.";
-    throw new ApiError(message, status, detail?.code);
+    throw new ApiError(
+      message,
+      status,
+      detail?.error_code || detail?.code,
+      detail?.field,
+    );
   }
   return result;
 }
