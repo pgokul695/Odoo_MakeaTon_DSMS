@@ -1,0 +1,494 @@
+from secrets import token_hex
+from typing import Literal
+from uuid import UUID
+
+from fastapi import APIRouter, Query
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import select
+
+from app.core.permissions import Actor, Member, learner, member, roles
+from app.core.security import audit, lock, now, require
+from app.db.models import (
+    Course,
+    Enquiry,
+    EnquiryStatusHistory,
+    Enrollment,
+    EnrollmentAgreement,
+    EnrollmentStatusHistory,
+    Guardian,
+    Instructor,
+    Learner,
+    Membership,
+    User,
+)
+from app.db.session import DB
+from app.modules.notifications import notify
+
+router = APIRouter(prefix="/schools/{school_id}/enrollments")
+
+ALLOWED_ENROLLMENT_TRANSITIONS: dict[str, set[str]] = {
+    "DRAFT": {
+        "PENDING_DOCUMENTS",
+        "PENDING_AGREEMENT",
+        "PENDING_APPROVAL",
+        "CANCELLED",
+    },
+    "PENDING_DOCUMENTS": {"PENDING_AGREEMENT", "PENDING_APPROVAL", "CANCELLED"},
+    "PENDING_AGREEMENT": {"PENDING_APPROVAL", "CANCELLED"},
+    "PENDING_APPROVAL": {"ACTIVE", "PENDING_DOCUMENTS", "CANCELLED"},
+    "ACTIVE": {"SUSPENDED", "COMPLETED", "CANCELLED"},
+    "SUSPENDED": {"ACTIVE", "CANCELLED"},
+    "COMPLETED": set(),
+    "CANCELLED": set(),
+}
+
+
+def _course_snapshot(c: Course) -> dict:
+    return {
+        "course_id": str(c.id),
+        "code": c.code,
+        "name": c.name,
+        "version": c.version,
+        "vehicle_category": c.vehicle_category,
+        "pricing_model": c.pricing_model,
+        "base_price_paise": c.base_price_paise,
+        "practical_lesson_count": c.practical_lesson_count,
+        "lesson_duration_minutes": c.lesson_duration_minutes,
+        "additional_sessions": c.additional_sessions or {},
+        "included_services": c.included_services or [],
+    }
+
+
+def _get_scoped_enrollment(db: DB, m: Member, enrollment_id: UUID) -> Enrollment:
+    e = db.scalar(
+        select(Enrollment).filter_by(school_id=m.school_id, id=enrollment_id)
+    )
+    require(e is not None, 404, "Enrollment unavailable")
+    # Reuse authoritative learner access policy
+    learner(db, m, e.learner_id)
+    return e
+
+
+class EnrollmentCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    learner_id: UUID
+    course_id: UUID
+    enquiry_id: UUID | None = None
+    pickup_required: bool | None = None
+    pickup_address: str | None = Field(None, max_length=300)
+    preferred_instructor_id: UUID | None = None
+    notes: str | None = Field(None, max_length=1000)
+
+
+class EnrollmentUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    course_id: UUID | None = None
+    pickup_required: bool | None = None
+    pickup_address: str | None = Field(None, max_length=300)
+    preferred_instructor_id: UUID | None = None
+    notes: str | None = Field(None, max_length=1000)
+    status: Literal[
+        "DRAFT",
+        "PENDING_DOCUMENTS",
+        "PENDING_AGREEMENT",
+        "PENDING_APPROVAL",
+        "ACTIVE",
+        "SUSPENDED",
+        "COMPLETED",
+        "CANCELLED",
+    ] | None = None
+    status_note: str | None = Field(None, max_length=300)
+
+
+class AgreementAccept(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    signature_name: str = Field(min_length=1, max_length=120)
+    accepted_terms: bool
+
+
+@router.get("")
+def list_enrollments(
+    db: DB,
+    m: Member,
+    learner_id: UUID | None = Query(None),
+    status: str | None = Query(None),
+):
+    sid = m.school_id
+    r = roles(db, m)
+    privileged = bool(r & {"owner", "admin", "office"})
+    stmt = (
+        select(Enrollment, Learner, Membership, User)
+        .join(
+            Learner,
+            (Learner.school_id == Enrollment.school_id)
+            & (Learner.member_id == Enrollment.learner_id),
+        )
+        .join(
+            Membership,
+            (Membership.school_id == Learner.school_id)
+            & (Membership.id == Learner.member_id),
+        )
+        .join(User, User.id == Membership.user_id)
+        .filter(Enrollment.school_id == sid)
+    )
+    if not privileged:
+        allowed_ids: set[UUID] = set()
+        if "student" in r:
+            allowed_ids.add(m.id)
+        if "instructor" in r:
+            assigned = db.scalars(
+                select(Learner.member_id).filter_by(
+                    school_id=sid, instructor_id=m.id
+                )
+            ).all()
+            allowed_ids.update(assigned)
+        if "parent" in r:
+            linked = db.scalars(
+                select(Guardian.learner_id).filter_by(
+                    school_id=sid, parent_id=m.id, active=True
+                )
+            ).all()
+            allowed_ids.update(linked)
+        if not allowed_ids:
+            return {"items": []}
+        stmt = stmt.filter(Enrollment.learner_id.in_(allowed_ids))
+
+    if learner_id is not None:
+        stmt = stmt.filter(Enrollment.learner_id == learner_id)
+    if status:
+        stmt = stmt.filter(Enrollment.status == status)
+
+    rows = db.execute(stmt.order_by(Enrollment.updated.desc()).limit(100)).all()
+    return {
+        "items": [
+            {
+                "id": str(e.id),
+                "enrollment_code": e.enrollment_code,
+                "learner_id": str(e.learner_id),
+                "learner_name": l_row.display_name or u_row.name,
+                "course_name": e.course_snapshot.get("name"),
+                "agreed_price_paise": e.agreed_price_paise,
+                "status": e.status,
+                "enquiry_id": str(e.enquiry_id) if e.enquiry_id else None,
+                "created": e.created,
+                "updated": e.updated,
+            }
+            for e, l_row, _, u_row in rows
+        ]
+    }
+
+
+@router.post("", status_code=201)
+def create_enrollment(data: EnrollmentCreate, db: DB, m: Member, actor: Actor):
+    r = roles(db, m)
+    privileged = bool(r & {"owner", "admin", "office"})
+    p = learner(db, m, data.learner_id)
+    if not privileged:
+        is_parent = "parent" in r and db.scalar(
+            select(Guardian).filter_by(
+                school_id=m.school_id,
+                parent_id=m.id,
+                learner_id=data.learner_id,
+                active=True,
+                can_manage_enrollment=True,
+            )
+        )
+        require(data.learner_id == m.id or bool(is_parent), 403, "Cannot create enrollment")
+
+    c = db.scalar(
+        select(Course).filter_by(
+            school_id=m.school_id, id=data.course_id, active=True
+        )
+    )
+    require(c is not None, 404, "Course unavailable")
+
+    enq = None
+    if data.enquiry_id is not None:
+        lock(db, f"convert:{m.school_id}:{data.enquiry_id}")
+        enq = db.scalar(
+            select(Enquiry)
+            .filter_by(school_id=m.school_id, id=data.enquiry_id)
+            .with_for_update()
+        )
+        require(enq is not None, 404, "Enquiry unavailable")
+        existing = db.scalar(
+            select(Enrollment).filter_by(
+                school_id=m.school_id, enquiry_id=data.enquiry_id
+            )
+        )
+        require(existing is None, 409, "Enquiry has already been converted to an enrollment")
+
+    if data.preferred_instructor_id is not None:
+        inst = db.scalar(
+            select(Instructor).filter_by(
+                school_id=m.school_id, member_id=data.preferred_instructor_id
+            )
+        )
+        require(inst is not None, 404, "Instructor unavailable")
+
+    code = f"ENR-{token_hex(3).upper()}"
+    pickup_req = (
+        data.pickup_required
+        if data.pickup_required is not None
+        else (enq.pickup_required if enq else p.pickup_required)
+    )
+    pickup_addr = (
+        data.pickup_address
+        if data.pickup_address is not None
+        else (enq.pickup_address if enq else p.pickup_address)
+    )
+    pref_inst = (
+        data.preferred_instructor_id
+        or (enq.preferred_instructor_id if enq else None)
+        or p.instructor_id
+    )
+    notes = data.notes if data.notes is not None else (enq.notes if enq else None)
+
+    e = Enrollment(
+        school_id=m.school_id,
+        enrollment_code=code,
+        learner_id=data.learner_id,
+        enquiry_id=enq.id if enq else None,
+        course_id=c.id,
+        referral_code_id=enq.referral_code_id if enq else None,
+        course_snapshot=_course_snapshot(c),
+        agreed_price_paise=c.base_price_paise,
+        status="DRAFT",
+        pickup_required=pickup_req,
+        pickup_address=pickup_addr,
+        preferred_instructor_id=pref_inst,
+        created_by_member_id=m.id,
+        notes=notes,
+    )
+    db.add(e)
+    db.flush()
+    db.add(
+        EnrollmentStatusHistory(
+            school_id=m.school_id,
+            enrollment_id=e.id,
+            from_status=None,
+            to_status="DRAFT",
+            changed_by_member_id=m.id,
+            note="Converted from enquiry" if enq else "Enrollment draft created",
+        )
+    )
+    if enq:
+        old_enq_status = enq.status
+        enq.linked_learner_id = data.learner_id
+        enq.status = "CONVERTED"
+        db.add(
+            EnquiryStatusHistory(
+                school_id=m.school_id,
+                enquiry_id=enq.id,
+                from_status=old_enq_status,
+                to_status="CONVERTED",
+                changed_by_member_id=m.id,
+                note=f"Converted to enrollment {code}",
+            )
+        )
+        audit(db, "enquiry.converted", enq, actor, m.school_id, enrollment_id=str(e.id))
+
+    audit(db, "enrollment.created", e, actor, m.school_id, code=code)
+    return {"id": str(e.id), "enrollment_code": code, "status": e.status}
+
+
+@router.get("/{enrollment_id}")
+def get_enrollment(enrollment_id: UUID, db: DB, m: Member):
+    e = _get_scoped_enrollment(db, m, enrollment_id)
+    agreement = db.scalar(
+        select(EnrollmentAgreement).filter_by(
+            school_id=m.school_id, enrollment_id=e.id
+        )
+    )
+    history = db.scalars(
+        select(EnrollmentStatusHistory)
+        .filter_by(school_id=m.school_id, enrollment_id=e.id)
+        .order_by(EnrollmentStatusHistory.created.desc())
+    ).all()
+    return {
+        "id": str(e.id),
+        "enrollment_code": e.enrollment_code,
+        "learner_id": str(e.learner_id),
+        "enquiry_id": str(e.enquiry_id) if e.enquiry_id else None,
+        "course_id": str(e.course_id),
+        "course_snapshot": e.course_snapshot,
+        "agreed_price_paise": e.agreed_price_paise,
+        "status": e.status,
+        "pickup_required": e.pickup_required,
+        "pickup_address": e.pickup_address,
+        "preferred_instructor_id": str(e.preferred_instructor_id)
+        if e.preferred_instructor_id
+        else None,
+        "approved_at": e.approved_at,
+        "notes": e.notes,
+        "created": e.created,
+        "updated": e.updated,
+        "agreement": {
+            "id": str(agreement.id),
+            "agreement_version": agreement.agreement_version,
+            "terms_snapshot": agreement.terms_snapshot,
+            "signature_name": agreement.signature_name,
+            "accepted_at": agreement.accepted_at,
+        }
+        if agreement
+        else None,
+        "status_history": [
+            {
+                "id": str(h.id),
+                "from_status": h.from_status,
+                "to_status": h.to_status,
+                "note": h.note,
+                "created": h.created,
+            }
+            for h in history
+        ],
+    }
+
+
+@router.patch("/{enrollment_id}")
+def update_enrollment(
+    enrollment_id: UUID,
+    data: EnrollmentUpdate,
+    db: DB,
+    m: Member,
+    actor: Actor,
+):
+    e = _get_scoped_enrollment(db, m, enrollment_id)
+    r = roles(db, m)
+    privileged = bool(r & {"owner", "admin", "office"})
+
+    if data.course_id is not None and data.course_id != e.course_id:
+        require(e.status == "DRAFT", 409, "Course can only be changed while in DRAFT")
+        c = db.scalar(
+            select(Course).filter_by(
+                school_id=m.school_id, id=data.course_id, active=True
+            )
+        )
+        require(c is not None, 404, "Course unavailable")
+        e.course_id = c.id
+        e.course_snapshot = _course_snapshot(c)
+        e.agreed_price_paise = c.base_price_paise
+
+    for field in ("pickup_required", "pickup_address", "preferred_instructor_id", "notes"):
+        if field in data.model_fields_set:
+            setattr(e, field, getattr(data, field))
+
+    if data.status is not None and data.status != e.status:
+        allowed = ALLOWED_ENROLLMENT_TRANSITIONS.get(e.status, set())
+        require(
+            data.status in allowed,
+            409,
+            f"Cannot transition enrollment from {e.status} to {data.status}",
+        )
+        if data.status in ("ACTIVE", "SUSPENDED", "COMPLETED"):
+            require(privileged, 403, "Only authorized staff can activate or suspend enrollments")
+        if data.status == "ACTIVE":
+            agr = db.scalar(
+                select(EnrollmentAgreement).filter_by(
+                    school_id=m.school_id, enrollment_id=e.id
+                )
+            )
+            require(
+                agr is not None,
+                409,
+                "Enrollment agreement acknowledgement is required before activation",
+            )
+            e.approved_by_member_id = m.id
+            e.approved_at = now()
+
+        old_status = e.status
+        e.status = data.status
+        db.add(
+            EnrollmentStatusHistory(
+                school_id=m.school_id,
+                enrollment_id=e.id,
+                from_status=old_status,
+                to_status=data.status,
+                changed_by_member_id=m.id,
+                note=data.status_note,
+            )
+        )
+        audit(
+            db,
+            f"enrollment.{data.status.lower()}",
+            e,
+            actor,
+            m.school_id,
+            from_status=old_status,
+            to_status=data.status,
+        )
+        target_member = member(db, m.school_id, e.learner_id)
+        notify(
+            db,
+            target_member.user_id,
+            f"enrollment.{data.status.lower()}",
+            f"Enrollment {data.status.replace('_', ' ').title()}",
+            f"Enrollment {e.enrollment_code} is now {data.status.replace('_', ' ').lower()}.",
+            school_id=m.school_id,
+            route=f"/learners?selected={e.learner_id}",
+            entity_type="enrollments",
+            entity_id=e.id,
+        )
+    return {"ok": True}
+
+
+@router.post("/{enrollment_id}/agreement", status_code=201)
+def accept_agreement(
+    enrollment_id: UUID,
+    data: AgreementAccept,
+    db: DB,
+    m: Member,
+    actor: Actor,
+):
+    require(data.accepted_terms, 422, "You must accept the enrollment terms")
+    e = _get_scoped_enrollment(db, m, enrollment_id)
+    r = roles(db, m)
+    is_parent = "parent" in r and db.scalar(
+        select(Guardian).filter_by(
+            school_id=m.school_id,
+            parent_id=m.id,
+            learner_id=e.learner_id,
+            active=True,
+            can_manage_enrollment=True,
+        )
+    )
+    require(
+        e.learner_id == m.id or bool(is_parent) or bool(r & {"owner", "admin", "office"}),
+        403,
+        "Not authorized to acknowledge this agreement",
+    )
+    existing = db.scalar(
+        select(EnrollmentAgreement).filter_by(
+            school_id=m.school_id, enrollment_id=e.id
+        )
+    )
+    require(existing is None, 409, "Agreement already acknowledged")
+
+    agr = EnrollmentAgreement(
+        school_id=m.school_id,
+        enrollment_id=e.id,
+        agreement_version="v1.0-internal",
+        terms_snapshot={
+            "course": e.course_snapshot,
+            "agreed_price_paise": e.agreed_price_paise,
+            "acknowledgement_type": "internal_electronic_consent",
+        },
+        accepted_by_user_id=actor.id,
+        signature_name=data.signature_name.strip(),
+    )
+    db.add(agr)
+    if e.status in ("DRAFT", "PENDING_DOCUMENTS", "PENDING_AGREEMENT"):
+        old_status = e.status
+        e.status = "PENDING_APPROVAL"
+        db.add(
+            EnrollmentStatusHistory(
+                school_id=m.school_id,
+                enrollment_id=e.id,
+                from_status=old_status,
+                to_status="PENDING_APPROVAL",
+                changed_by_member_id=m.id,
+                note="Agreement acknowledged",
+            )
+        )
+    audit(db, "enrollment.agreement_accepted", e, actor, m.school_id)
+    return {"id": str(agr.id), "status": e.status}

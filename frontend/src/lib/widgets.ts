@@ -41,6 +41,33 @@ export const WIDGET_REGISTRY: WidgetDefinition[] = [
     optional: true,
   },
   {
+    id: "crm_overview",
+    title: "Enquiries & follow-ups",
+    description: "Open enquiries and overdue follow-up tasks.",
+    defaultSize: "compact",
+    requiredPermissions: ["enquiries.read"],
+    requiredCapabilities: ["core.crm"],
+    optional: true,
+  },
+  {
+    id: "enrollment_overview",
+    title: "Enrollments",
+    description: "Active and pending course enrollments.",
+    defaultSize: "compact",
+    requiredPermissions: ["enrollments.read"],
+    requiredCapabilities: ["core.enrollments"],
+    optional: true,
+  },
+  {
+    id: "referral_overview",
+    title: "Referral performance",
+    description: "Attributed enquiries and conversion rate.",
+    defaultSize: "compact",
+    requiredPermissions: ["referrals.read"],
+    requiredCapabilities: ["core.referrals"],
+    optional: true,
+  },
+  {
     id: "user_management_summary",
     title: "School directory",
     description: "Live member and open invitation counts.",
@@ -101,26 +128,31 @@ export function getDefaultWidgetOrder(
     preset = [
       "quick_links",
       "action_centre",
-      "user_management_summary",
+      "crm_overview",
+      "enrollment_overview",
+      "referral_overview",
       "notifications_summary",
     ];
   } else if (roles.has("office")) {
     preset = [
       "quick_links",
       "action_centre",
-      "linked_learners",
+      "crm_overview",
+      "enrollment_overview",
       "notifications_summary",
     ];
   } else if (roles.has("instructor")) {
     preset = [
       "quick_links",
       "linked_learners",
+      "referral_overview",
       "action_centre",
       "notifications_summary",
     ];
   } else if (roles.has("parent") || roles.has("student")) {
     preset = [
       "quick_links",
+      "enrollment_overview",
       "linked_learners",
       "action_centre",
       "notifications_summary",

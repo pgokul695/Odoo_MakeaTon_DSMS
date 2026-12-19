@@ -10,7 +10,19 @@ from sqlalchemy.exc import IntegrityError
 
 from app.core.config import settings
 from app.core.security import correlation
-from app.modules import auth, extensions, notifications, schools, search, workspace
+from app.modules import (
+    auth,
+    courses,
+    crm,
+    documents,
+    enrollments,
+    extensions,
+    notifications,
+    referrals,
+    schools,
+    search,
+    workspace,
+)
 
 app = FastAPI(title=settings.app_name)
 for router in [
@@ -20,6 +32,11 @@ for router in [
     search.router,
     notifications.router,
     extensions.router,
+    referrals.router,
+    crm.router,
+    courses.router,
+    enrollments.router,
+    documents.router,
 ]:
     app.include_router(router, prefix="/api/v1")
 

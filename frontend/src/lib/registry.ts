@@ -4,6 +4,11 @@ export type ActionIconId =
   | "overview"
   | "users"
   | "learners"
+  | "instructors"
+  | "enquiries"
+  | "enrollments"
+  | "courses"
+  | "referrals"
   | "notifications"
   | "settings"
   | "extensions"
@@ -47,9 +52,35 @@ export const ACTION_REGISTRY: RegistryEntry[] = [
     mobilePrimary: true,
   },
   {
+    id: "enquiries",
+    label: "Enquiries",
+    description: "CRM leads, follow-ups, and trial requests",
+    category: "Navigation",
+    icon: "enquiries",
+    href: "/enquiries",
+    keywords: ["crm", "leads", "prospects", "follow-ups", "trial", "calls"],
+    requiredPermissions: ["enquiries.read"],
+    requiredCapabilities: ["core.crm"],
+    contexts: ["sidebar", "mobile_nav", "quick_link", "command_palette"],
+    mobilePrimary: true,
+  },
+  {
+    id: "enrollments",
+    label: "Enrollments",
+    description: "Course enrollments, agreements, and approvals",
+    category: "Navigation",
+    icon: "enrollments",
+    href: "/enrollments",
+    keywords: ["admission", "joining", "agreement", "consent", "active"],
+    requiredPermissions: ["enrollments.read"],
+    requiredCapabilities: ["core.enrollments"],
+    contexts: ["sidebar", "mobile_nav", "quick_link", "command_palette"],
+    mobilePrimary: true,
+  },
+  {
     id: "learners",
     label: "Learners",
-    description: "View permitted learner profiles and guardian links",
+    description: "View permitted learner profiles, guardians, and documents",
     category: "Navigation",
     icon: "learners",
     href: "/learners",
@@ -59,12 +90,49 @@ export const ACTION_REGISTRY: RegistryEntry[] = [
       "trainees",
       "guardians",
       "parents",
+      "documents",
       "profiles",
     ],
     requiredPermissions: ["learners.read"],
     requiredCapabilities: ["core.learners"],
     contexts: ["sidebar", "mobile_nav", "quick_link", "command_palette"],
     mobilePrimary: true,
+  },
+  {
+    id: "courses",
+    label: "Courses",
+    description: "Driving school course catalogue and pricing",
+    category: "Navigation",
+    icon: "courses",
+    href: "/courses",
+    keywords: ["packages", "pricing", "two-wheeler", "car", "refresher"],
+    requiredPermissions: ["courses.read"],
+    requiredCapabilities: ["core.courses"],
+    contexts: ["sidebar", "quick_link", "command_palette"],
+  },
+  {
+    id: "referrals",
+    label: "Referrals",
+    description: "Referral codes, links, and conversion tracking",
+    category: "Navigation",
+    icon: "referrals",
+    href: "/referrals",
+    keywords: ["links", "codes", "attribution", "conversion"],
+    requiredPermissions: ["referrals.read"],
+    requiredCapabilities: ["core.referrals"],
+    contexts: ["sidebar", "quick_link", "command_palette"],
+  },
+  {
+    id: "instructors",
+    label: "Instructors",
+    description: "Instructor availability, shifts, and vehicle categories",
+    category: "Administration",
+    icon: "instructors",
+    href: "/instructors",
+    keywords: ["trainers", "teachers", "shifts", "staff"],
+    requiredPermissions: ["instructors.read"],
+    requiredCapabilities: ["core.instructors"],
+    contexts: ["sidebar", "quick_link", "command_palette"],
   },
   {
     id: "users",
@@ -76,8 +144,7 @@ export const ACTION_REGISTRY: RegistryEntry[] = [
     keywords: ["accounts", "staff", "members", "invite", "roles", "directory"],
     requiredPermissions: ["members.manage"],
     requiredCapabilities: ["core.members"],
-    contexts: ["sidebar", "mobile_nav", "quick_link", "command_palette"],
-    mobilePrimary: true,
+    contexts: ["sidebar", "quick_link", "command_palette"],
   },
   {
     id: "notifications",
@@ -186,12 +253,12 @@ export function getDefaultPinnedActionIds(
   const roles = new Set(school.roles);
   const candidate =
     roles.has("owner") || roles.has("admin")
-      ? ["users", "learners", "notifications", "settings.extensions"]
+      ? ["enquiries", "enrollments", "learners", "users"]
       : roles.has("office")
-        ? ["learners", "notifications", "settings.workspace"]
+        ? ["enquiries", "enrollments", "learners", "courses"]
         : roles.has("instructor")
-          ? ["learners", "notifications", "settings.workspace"]
-          : ["learners", "notifications", "settings.workspace"];
+          ? ["learners", "enquiries", "referrals", "notifications"]
+          : ["learners", "enrollments", "courses", "referrals"];
   const authorized = new Set(
     getAuthorizedEntries(school, "quick_link").map((e) => e.id),
   );

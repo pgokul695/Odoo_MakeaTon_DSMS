@@ -12,6 +12,7 @@ TEST_DATABASE_URL='postgresql+psycopg://driving_school_test:YOUR_TEST_PASSWORD@l
 ### Coverage
 - `backend/tests/test_foundation.py`: Authentication, registration, invitations, verification, password reset, CSRF/origin checks, school isolation, role grants, composite constraints, and Phase 1 preferences.
 - `backend/tests/test_phase2.py`: Global and school-scoped workspace preferences, invalid action/widget ID rejection, cross-school preference isolation, preference reset, global search scoping (owner vs parent vs instructor), extension registry/dependency/config validation (via isolated test-only fixture), notification authorization, and action-item empty state.
+- `backend/tests/test_phase3.py`: Paged user directory, extended learner/instructor profiles, CRM enquiry lifecycle & duplicate detection, overdue follow-ups & Action Centre items, trial requests, referral attribution & conversion rate, course price snapshot preservation, transactional enquiry conversion, electronic agreement acknowledgement, private document upload/review, and guardian document-access permissions.
 
 ## Alembic Migration Verification
 

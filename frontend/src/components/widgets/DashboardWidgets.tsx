@@ -632,6 +632,203 @@ function AccountSecurityWidget() {
   );
 }
 
+function CrmOverviewWidget({ school }: { school: ActiveSchoolContext }) {
+  const [data, setData] = useState<{
+    total: number;
+    overdue: number;
+  } | null>(null);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let alive = true;
+    Promise.all([
+      api<{ total: number }>(`/schools/${school.id}/enquiries?page_size=1`),
+      api<{ items: unknown[] }>(
+        `/schools/${school.id}/follow-ups?overdue_only=true&completed=false`,
+      ),
+    ])
+      .then(([enq, fu]) => {
+        if (!alive) return;
+        setData({ total: enq.total, overdue: fu.items.length });
+      })
+      .catch((e) => alive && setError((e as Error).message));
+    return () => {
+      alive = false;
+    };
+  }, [school.id]);
+
+  return (
+    <section>
+      <SectionHeader
+        title="Enquiries & follow-ups"
+        action={
+          <Link href="/enquiries" className="text-xs">
+            Open CRM
+          </Link>
+        }
+      />
+      {error ? (
+        <p role="alert">{error}</p>
+      ) : !data ? (
+        <p className="text-sm text-muted">Loading enquiries…</p>
+      ) : (
+        <div className="grid grid-cols-2 gap-3">
+          <Link
+            href="/enquiries"
+            className="glow-hover rounded-2xl border border-border bg-[var(--card)] p-4 no-underline text-foreground"
+          >
+            <div className="font-heading text-2xl font-bold">{data.total}</div>
+            <div className="text-xs text-muted mt-0.5">Total enquiries</div>
+          </Link>
+          <Link
+            href="/enquiries?overdue=1"
+            className="glow-hover rounded-2xl border border-border bg-[var(--card)] p-4 no-underline text-foreground"
+          >
+            <div
+              className={
+                "font-heading text-2xl font-bold " +
+                (data.overdue > 0 ? "text-[var(--warning)]" : "")
+              }
+            >
+              {data.overdue}
+            </div>
+            <div className="text-xs text-muted mt-0.5">Overdue follow-ups</div>
+          </Link>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function EnrollmentOverviewWidget({ school }: { school: ActiveSchoolContext }) {
+  const [counts, setCounts] = useState<{
+    active: number;
+    pending: number;
+    total: number;
+  } | null>(null);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let alive = true;
+    api<{ items: Array<{ status: string }> }>(
+      `/schools/${school.id}/enrollments`,
+    )
+      .then((res) => {
+        if (!alive) return;
+        setCounts({
+          active: res.items.filter((i) => i.status === "ACTIVE").length,
+          pending: res.items.filter((i) =>
+            [
+              "DRAFT",
+              "PENDING_DOCUMENTS",
+              "PENDING_AGREEMENT",
+              "PENDING_APPROVAL",
+            ].includes(i.status),
+          ).length,
+          total: res.items.length,
+        });
+      })
+      .catch((e) => alive && setError((e as Error).message));
+    return () => {
+      alive = false;
+    };
+  }, [school.id]);
+
+  return (
+    <section>
+      <SectionHeader
+        title="Enrollments"
+        action={
+          <Link href="/enrollments" className="text-xs">
+            View all
+          </Link>
+        }
+      />
+      {error ? (
+        <p role="alert">{error}</p>
+      ) : !counts ? (
+        <p className="text-sm text-muted">Loading enrollments…</p>
+      ) : (
+        <div className="grid grid-cols-2 gap-3">
+          <Link
+            href="/enrollments"
+            className="glow-hover rounded-2xl border border-border bg-[var(--card)] p-4 no-underline text-foreground"
+          >
+            <div className="font-heading text-2xl font-bold text-[var(--accent-2)]">
+              {counts.active}
+            </div>
+            <div className="text-xs text-muted mt-0.5">Active enrollments</div>
+          </Link>
+          <Link
+            href="/enrollments"
+            className="glow-hover rounded-2xl border border-border bg-[var(--card)] p-4 no-underline text-foreground"
+          >
+            <div className="font-heading text-2xl font-bold">
+              {counts.pending}
+            </div>
+            <div className="text-xs text-muted mt-0.5">In progress / pending</div>
+          </Link>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function ReferralOverviewWidget({ school }: { school: ActiveSchoolContext }) {
+  const [stats, setStats] = useState<{
+    active_links: number;
+    total_attributed_enquiries: number;
+    converted_enquiries: number;
+    conversion_rate: number;
+  } | null>(null);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let alive = true;
+    api<{
+      active_links: number;
+      total_attributed_enquiries: number;
+      converted_enquiries: number;
+      conversion_rate: number;
+    }>(`/schools/${school.id}/referrals/stats`)
+      .then((res) => alive && setStats(res))
+      .catch((e) => alive && setError((e as Error).message));
+    return () => {
+      alive = false;
+    };
+  }, [school.id]);
+
+  return (
+    <section>
+      <SectionHeader
+        title="Referral performance"
+        action={
+          <Link href="/referrals" className="text-xs">
+            Manage links
+          </Link>
+        }
+      />
+      {error ? (
+        <p role="alert">{error}</p>
+      ) : !stats ? (
+        <p className="text-sm text-muted">Loading referral stats…</p>
+      ) : (
+        <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-border bg-[var(--card)] p-4">
+          <div>
+            <div className="font-heading text-xl font-bold">
+              {stats.converted_enquiries} / {stats.total_attributed_enquiries}
+            </div>
+            <div className="text-xs text-muted">
+              Converted enquiries ({Math.round(stats.conversion_rate * 100)}%)
+            </div>
+          </div>
+          <span className="badge">{stats.active_links} active links</span>
+        </div>
+      )}
+    </section>
+  );
+}
+
 export function DashboardWidgetCard({
   widgetId,
   title,
@@ -645,6 +842,13 @@ export function DashboardWidgetCard({
     <WidgetErrorBoundary title={title}>
       {widgetId === "quick_links" && <QuickLinksWidget school={school} />}
       {widgetId === "action_centre" && <ActionCentreWidget school={school} />}
+      {widgetId === "crm_overview" && <CrmOverviewWidget school={school} />}
+      {widgetId === "enrollment_overview" && (
+        <EnrollmentOverviewWidget school={school} />
+      )}
+      {widgetId === "referral_overview" && (
+        <ReferralOverviewWidget school={school} />
+      )}
       {widgetId === "notifications_summary" && (
         <NotificationsSummaryWidget school={school} />
       )}

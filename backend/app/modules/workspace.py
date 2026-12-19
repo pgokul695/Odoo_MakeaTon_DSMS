@@ -23,6 +23,11 @@ VALID_ACTION_IDS = frozenset(
         "overview",
         "users",
         "learners",
+        "instructors",
+        "enquiries",
+        "enrollments",
+        "courses",
+        "referrals",
         "notifications",
         "settings.workspace",
         "settings.extensions",
@@ -41,6 +46,9 @@ VALID_WIDGET_IDS = frozenset(
         "user_management_summary",
         "linked_learners",
         "account_security",
+        "crm_overview",
+        "enrollment_overview",
+        "referral_overview",
     }
 )
 
@@ -49,6 +57,11 @@ VALID_DESTINATIONS = frozenset(
         "/dashboard",
         "/users",
         "/learners",
+        "/instructors",
+        "/enquiries",
+        "/enrollments",
+        "/courses",
+        "/referrals",
         "/notifications",
         "/settings",
         "/settings/extensions",

@@ -7,9 +7,17 @@ from fastapi import APIRouter, Query
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session
 
-from app.core.permissions import Actor, membership
+from app.core.permissions import Actor, membership, roles
 from app.core.security import now, require
-from app.db.models import Membership, Notification
+from app.db.models import (
+    Enquiry,
+    Enrollment,
+    FollowUp,
+    LearnerDocument,
+    Membership,
+    Notification,
+    TrialRequest,
+)
 from app.db.session import DB
 
 router = APIRouter()
@@ -145,6 +153,144 @@ def mark_all_read(
         )
     db.execute(stmt.values(read_at=now()))
     return {"ok": True}
+
+
+def _crm_and_enrollment_action_items(
+    db: Session, m: Membership
+) -> list[ActionItem]:
+    r = roles(db, m)
+    items: list[ActionItem] = []
+    if r & {"owner", "admin", "office"}:
+        overdue = db.execute(
+            select(FollowUp, Enquiry)
+            .join(
+                Enquiry,
+                (Enquiry.school_id == FollowUp.school_id)
+                & (Enquiry.id == FollowUp.enquiry_id),
+            )
+            .filter(
+                FollowUp.school_id == m.school_id,
+                FollowUp.completed.is_(False),
+                FollowUp.due_at < now(),
+            )
+            .order_by(FollowUp.due_at.asc())
+            .limit(10)
+        ).all()
+        for f, e in overdue:
+            items.append(
+                ActionItem(
+                    id=f"followup:{f.id}",
+                    module="crm",
+                    entity_type="follow_ups",
+                    entity_id=str(f.id),
+                    priority="high",
+                    status="overdue",
+                    title=f"Overdue follow-up: {e.name}",
+                    description=f"Enquiry {e.enquiry_code} via {f.contact_method}",
+                    route=f"/enquiries?selected={e.id}",
+                    due_at=f.due_at,
+                    responsible_member_id=str(f.assigned_member_id),
+                )
+            )
+
+        trials = db.execute(
+            select(TrialRequest, Enquiry)
+            .join(
+                Enquiry,
+                (Enquiry.school_id == TrialRequest.school_id)
+                & (Enquiry.id == TrialRequest.enquiry_id),
+            )
+            .filter(
+                TrialRequest.school_id == m.school_id,
+                TrialRequest.status == "AWAITING_SCHEDULING",
+            )
+            .order_by(TrialRequest.created.asc())
+            .limit(5)
+        ).all()
+        for tr, e in trials:
+            items.append(
+                ActionItem(
+                    id=f"trial:{tr.id}",
+                    module="crm",
+                    entity_type="trial_requests",
+                    entity_id=str(tr.id),
+                    priority="medium",
+                    status=tr.status.lower(),
+                    title=f"Trial request pending: {e.name}",
+                    description=f"{tr.lesson_type} ({e.enquiry_code})",
+                    route=f"/enquiries?selected={e.id}",
+                )
+            )
+
+        pending_enr = db.scalars(
+            select(Enrollment)
+            .filter_by(school_id=m.school_id, status="PENDING_APPROVAL")
+            .order_by(Enrollment.updated.asc())
+            .limit(5)
+        ).all()
+        for enr in pending_enr:
+            items.append(
+                ActionItem(
+                    id=f"enrollment:{enr.id}",
+                    module="enrollments",
+                    entity_type="enrollments",
+                    entity_id=str(enr.id),
+                    priority="medium",
+                    status="pending_approval",
+                    title=f"Enrollment awaiting approval: {enr.enrollment_code}",
+                    description=enr.course_snapshot.get("name", "Course enrollment"),
+                    route=f"/enrollments?selected={enr.id}",
+                )
+            )
+
+        pending_docs = db.scalars(
+            select(LearnerDocument)
+            .filter_by(school_id=m.school_id, review_status="PENDING")
+            .order_by(LearnerDocument.created.asc())
+            .limit(5)
+        ).all()
+        for doc in pending_docs:
+            items.append(
+                ActionItem(
+                    id=f"document:{doc.id}",
+                    module="documents",
+                    entity_type="learner_documents",
+                    entity_id=str(doc.id),
+                    priority="medium",
+                    status="pending_review",
+                    title=f"Document review pending: {doc.category.replace('_', ' ')}",
+                    description=doc.original_filename,
+                    route=f"/learners?selected={doc.learner_id}",
+                )
+            )
+    elif "student" in r:
+        repl_docs = db.scalars(
+            select(LearnerDocument)
+            .filter_by(
+                school_id=m.school_id,
+                learner_id=m.id,
+                review_status="REPLACEMENT_REQUESTED",
+            )
+            .limit(5)
+        ).all()
+        for doc in repl_docs:
+            items.append(
+                ActionItem(
+                    id=f"document:{doc.id}",
+                    module="documents",
+                    entity_type="learner_documents",
+                    entity_id=str(doc.id),
+                    priority="high",
+                    status="replacement_requested",
+                    title=f"Replacement requested: {doc.category.replace('_', ' ')}",
+                    description=doc.review_remarks or doc.original_filename,
+                    route=f"/learners?selected={m.id}",
+                )
+            )
+    return items
+
+
+register_action_provider(_crm_and_enrollment_action_items)
 
 
 @router.get("/action-items")

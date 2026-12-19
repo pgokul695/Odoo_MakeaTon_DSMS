@@ -1,11 +1,16 @@
 import {
   Bell,
   Blocks,
+  BookOpen,
+  Briefcase,
+  ClipboardCheck,
   GraduationCap,
   LayoutDashboard,
+  MessageSquarePlus,
   RotateCcw,
   Search,
   Settings,
+  Share2,
   SunMoon,
   Users,
 } from "lucide-react";
@@ -25,6 +30,16 @@ export function RegistryIcon({
       return <Users size={size} aria-hidden />;
     case "learners":
       return <GraduationCap size={size} aria-hidden />;
+    case "instructors":
+      return <Briefcase size={size} aria-hidden />;
+    case "enquiries":
+      return <MessageSquarePlus size={size} aria-hidden />;
+    case "enrollments":
+      return <ClipboardCheck size={size} aria-hidden />;
+    case "courses":
+      return <BookOpen size={size} aria-hidden />;
+    case "referrals":
+      return <Share2 size={size} aria-hidden />;
     case "notifications":
       return <Bell size={size} aria-hidden />;
     case "settings":

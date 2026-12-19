@@ -34,3 +34,13 @@ Revision c8f4a21e9b01 extends `preferences` and adds three tables:
 | workspace_preferences | Composite FK to `memberships(school_id, id)` with unique `(school_id, member_id)`; stores `pinned_actions`, `widget_order`, `hidden_widgets`, `sidebar_collapsed`, `default_destination`, `recent_destinations` |
 | school_extensions | Unique `(school_id, extension_id)`; stores `enabled`, `config` JSON, and `config_version` |
 | notifications | Indexed by `user_id` and nullable `school_id`; stores `kind`, `title`, `body`, `route`, `entity_type`, `entity_id`, and `read_at` |
+
+## Phase 3
+
+Revision `abf459a91c48` extends `instructors`, `learners`, and `guardian_links` and adds:
+- `referral_codes` (unique `(school_id, code)`)
+- `courses` (integer `base_price_paise`, `version` for immutable enrollment snapshots)
+- `enquiries` & `enquiry_status_history` (normalized phone index for duplicate detection, validated status transitions)
+- `follow_ups` & `trial_requests`
+- `enrollments`, `enrollment_status_history`, & `enrollment_agreements` (unique `(school_id, enquiry_id)` to prevent duplicate enquiry conversion)
+- `learner_documents` & `document_reviews` (private `storage_key`, review provenance)

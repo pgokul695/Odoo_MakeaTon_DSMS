@@ -1,16 +1,32 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { MailPlus } from "lucide-react";
 import { useWorkspace } from "../../../components/WorkspaceContext";
 import { Dialog } from "../../../components/ui/Dialog";
+import { Drawer } from "../../../components/ui/Drawer";
 import { Invite, Member, api, session } from "../../../lib/api";
+
+type MemberDetail = Member & {
+  phone: string | null;
+  recent_activity: Array<{
+    id: string;
+    event: string;
+    created: string;
+  }>;
+};
 
 export default function UsersPage() {
   const { workspace } = useWorkspace();
   const school = workspace?.active_school;
   const [grants, setGrants] = useState<string[]>([]);
   const [members, setMembers] = useState<Member[]>();
+  const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(1);
+  const [q, setQ] = useState("");
+  const [roleFilter, setRoleFilter] = useState("");
+  const [statusFilter, setStatusFilter] = useState("all");
   const [invites, setInvites] = useState<Invite[]>([]);
+  const [detail, setDetail] = useState<MemberDetail | null>(null);
   const [error, setError] = useState("");
   const [version, reload] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -20,18 +36,44 @@ export default function UsersPage() {
 
   const allowed = school?.permissions.includes("members.manage");
 
+  const openDetail = useCallback(
+    async (mid: string) => {
+      if (!school) return;
+      try {
+        const res = await api<MemberDetail>(
+          `/schools/${school.id}/members/${mid}`,
+        );
+        setDetail(res);
+      } catch (e) {
+        setError((e as Error).message);
+      }
+    },
+    [school],
+  );
+
   useEffect(() => {
     if (!school || !allowed) return;
     let alive = true;
     const path = "/schools/" + school.id;
+    const params = new URLSearchParams({
+      page: String(page),
+      page_size: "15",
+      status: statusFilter,
+    });
+    if (q.trim()) params.set("q", q.trim());
+    if (roleFilter) params.set("role", roleFilter);
+
     Promise.all([
-      api<Member[]>(path + "/members"),
+      api<{ items: Member[]; total: number }>(
+        `${path}/members/paged?${params.toString()}`,
+      ),
       api<Invite[]>(path + "/invitations"),
       session(),
     ])
-      .then(([rows, inv, acct]) => {
+      .then(([paged, inv, acct]) => {
         if (!alive) return;
-        setMembers(rows);
+        setMembers(paged.items);
+        setTotal(paged.total);
         setInvites(inv);
         const matched = acct.schools.find((s) => s.id === school.id);
         setGrants(matched?.grants || []);
@@ -40,7 +82,7 @@ export default function UsersPage() {
     return () => {
       alive = false;
     };
-  }, [school, allowed, version]);
+  }, [school, allowed, version, page, q, roleFilter, statusFilter]);
 
   if (!school) return null;
   if (!allowed) {
@@ -71,7 +113,7 @@ export default function UsersPage() {
 
   return (
     <fieldset disabled={busy} className="min-w-0 grid gap-5">
-      <h1>School users</h1>
+      <h1>School users ({total})</h1>
       <form
         className="panel flex flex-wrap gap-4 items-end"
         onSubmit={(e) => {
@@ -99,6 +141,49 @@ export default function UsersPage() {
           Invite user
         </button>
       </form>
+
+      <div className="flex flex-wrap items-center gap-3">
+        <input
+          type="search"
+          placeholder="Search name or email…"
+          value={q}
+          onChange={(e) => {
+            setQ(e.target.value);
+            setPage(1);
+          }}
+          className="flex-1 min-w-48"
+        />
+        <select
+          aria-label="Filter by role"
+          value={roleFilter}
+          onChange={(e) => {
+            setRoleFilter(e.target.value);
+            setPage(1);
+          }}
+        >
+          <option value="">All roles</option>
+          {["owner", "admin", "office", "instructor", "student", "parent"].map(
+            (r) => (
+              <option key={r} value={r}>
+                {r}
+              </option>
+            ),
+          )}
+        </select>
+        <select
+          aria-label="Filter by status"
+          value={statusFilter}
+          onChange={(e) => {
+            setStatusFilter(e.target.value);
+            setPage(1);
+          }}
+        >
+          <option value="all">All statuses</option>
+          <option value="active">Active</option>
+          <option value="pending">Pending verification</option>
+          <option value="inactive">Inactive</option>
+        </select>
+      </div>
 
       {error && <p role="alert">{error}</p>}
 
@@ -146,7 +231,13 @@ export default function UsersPage() {
           return (
             <div key={t.id} className="row">
               <div className="flex-1 min-w-44">
-                <strong>{t.name}</strong>
+                <button
+                  type="button"
+                  className="text-left font-semibold hover:text-primary"
+                  onClick={() => openDetail(t.id)}
+                >
+                  {t.name}
+                </button>
                 <p className="text-sm text-muted">{t.email}</p>
               </div>
               <span className="text-sm">{t.roles.join(", ")}</span>
@@ -190,7 +281,74 @@ export default function UsersPage() {
             </div>
           );
         })}
+
+        {total > 15 && (
+          <div className="flex items-center justify-between pt-4 border-t border-border mt-3 text-sm">
+            <button
+              type="button"
+              disabled={page <= 1}
+              className="action"
+              onClick={() => setPage((p) => Math.max(1, p - 1))}
+            >
+              Previous
+            </button>
+            <span className="text-muted">
+              Page {page} of {Math.ceil(total / 15)}
+            </span>
+            <button
+              type="button"
+              disabled={page * 15 >= total}
+              className="action"
+              onClick={() => setPage((p) => p + 1)}
+            >
+              Next
+            </button>
+          </div>
+        )}
       </section>
+
+      <Drawer
+        open={Boolean(detail)}
+        title={detail?.name || "Member details"}
+        description={detail?.email}
+        onClose={() => setDetail(null)}
+      >
+        {detail && (
+          <div className="grid gap-4 text-sm">
+            <div>
+              <strong>Roles:</strong> {detail.roles.join(", ")}
+            </div>
+            <div>
+              <strong>Status:</strong>{" "}
+              {!detail.active
+                ? "Inactive"
+                : detail.verified
+                  ? "Active"
+                  : "Pending verification"}
+            </div>
+            <div className="border-t border-border pt-3 grid gap-2">
+              <h3 className="text-sm font-semibold">Recent account activity</h3>
+              {detail.recent_activity.length === 0 ? (
+                <p className="text-xs text-muted">No recorded events.</p>
+              ) : (
+                detail.recent_activity.map((ev) => (
+                  <div
+                    key={ev.id}
+                    className="text-xs border-b border-border pb-2"
+                  >
+                    <span className="font-semibold">{ev.event}</span>
+                    <span className="block text-muted">
+                      {new Date(ev.created).toLocaleString("en-IN", {
+                        timeZone: school.timezone,
+                      })}
+                    </span>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        )}
+      </Drawer>
 
       <Dialog
         open={Boolean(confirmDeactivate)}

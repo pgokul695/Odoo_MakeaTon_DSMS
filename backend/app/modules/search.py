@@ -7,7 +7,18 @@ from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app.core.permissions import Actor, membership, roles
-from app.db.models import Guardian, Instructor, Learner, Membership, School, User
+from app.db.models import (
+    Course,
+    Enquiry,
+    Enrollment,
+    Guardian,
+    Instructor,
+    Learner,
+    Membership,
+    ReferralCode,
+    School,
+    User,
+)
 from app.db.session import DB
 
 router = APIRouter()
@@ -181,10 +192,160 @@ def _search_instructors(
     ]
 
 
+def _search_enquiries(
+    db: Session, m: Membership, actor: User, q: str, limit: int
+) -> list[SearchResultItem]:
+    member_roles = roles(db, m)
+    if not (member_roles & {"owner", "admin", "office", "instructor"}):
+        return []
+    pattern = f"%{q}%"
+    stmt = select(Enquiry).filter(
+        Enquiry.school_id == m.school_id,
+        or_(
+            Enquiry.name.ilike(pattern),
+            Enquiry.phone.ilike(pattern),
+            Enquiry.email.ilike(pattern),
+            Enquiry.enquiry_code.ilike(pattern),
+        ),
+    )
+    if not (member_roles & {"owner", "admin", "office"}):
+        stmt = stmt.filter(
+            or_(
+                Enquiry.assigned_member_id == m.id,
+                Enquiry.preferred_instructor_id == m.id,
+            )
+        )
+    rows = db.scalars(stmt.order_by(Enquiry.updated.desc()).limit(limit)).all()
+    return [
+        SearchResultItem(
+            entity_type="enquiry",
+            entity_id=str(e.id),
+            title=f"{e.name} ({e.enquiry_code})",
+            subtitle=f"{e.status} · {e.phone or e.email or e.source}",
+            route=f"/enquiries?selected={e.id}",
+            metadata={"status": e.status},
+        )
+        for e in rows
+    ]
+
+
+def _search_courses(
+    db: Session, m: Membership, actor: User, q: str, limit: int
+) -> list[SearchResultItem]:
+    pattern = f"%{q}%"
+    rows = db.scalars(
+        select(Course)
+        .filter(
+            Course.school_id == m.school_id,
+            Course.active.is_(True),
+            or_(Course.name.ilike(pattern), Course.code.ilike(pattern)),
+        )
+        .order_by(Course.name)
+        .limit(limit)
+    ).all()
+    return [
+        SearchResultItem(
+            entity_type="course",
+            entity_id=str(c.id),
+            title=c.name,
+            subtitle=f"₹{c.base_price_paise // 100} · {c.practical_lesson_count} lessons",
+            route="/courses",
+            metadata={"code": c.code},
+        )
+        for c in rows
+    ]
+
+
+def _search_enrollments(
+    db: Session, m: Membership, actor: User, q: str, limit: int
+) -> list[SearchResultItem]:
+    member_roles = roles(db, m)
+    privileged = bool(member_roles & {"owner", "admin", "office"})
+    pattern = f"%{q}%"
+    stmt = (
+        select(Enrollment, Learner, Membership, User)
+        .join(
+            Learner,
+            (Learner.school_id == Enrollment.school_id)
+            & (Learner.member_id == Enrollment.learner_id),
+        )
+        .join(
+            Membership,
+            (Membership.school_id == Learner.school_id)
+            & (Membership.id == Learner.member_id),
+        )
+        .join(User, User.id == Membership.user_id)
+        .filter(
+            Enrollment.school_id == m.school_id,
+            or_(
+                Enrollment.enrollment_code.ilike(pattern),
+                User.name.ilike(pattern),
+                Learner.display_name.ilike(pattern),
+            ),
+        )
+    )
+    if not privileged:
+        conds = []
+        if "student" in member_roles:
+            conds.append(Enrollment.learner_id == m.id)
+        if "instructor" in member_roles:
+            conds.append(Learner.instructor_id == m.id)
+        if "parent" in member_roles:
+            linked_ids = select(Guardian.learner_id).filter_by(
+                school_id=m.school_id, parent_id=m.id, active=True
+            )
+            conds.append(Enrollment.learner_id.in_(linked_ids))
+        if not conds:
+            return []
+        stmt = stmt.filter(or_(*conds))
+    rows = db.execute(stmt.order_by(Enrollment.updated.desc()).limit(limit)).all()
+    return [
+        SearchResultItem(
+            entity_type="enrollment",
+            entity_id=str(e.id),
+            title=f"{e.enrollment_code} · {l_row.display_name or u_row.name}",
+            subtitle=f"{e.course_snapshot.get('name', 'Course')} ({e.status})",
+            route=f"/enrollments?selected={e.id}",
+            metadata={"status": e.status},
+        )
+        for e, l_row, _, u_row in rows
+    ]
+
+
+def _search_referrals(
+    db: Session, m: Membership, actor: User, q: str, limit: int
+) -> list[SearchResultItem]:
+    member_roles = roles(db, m)
+    privileged = bool(member_roles & {"owner", "admin", "office"})
+    pattern = f"%{q}%"
+    stmt = select(ReferralCode).filter(
+        ReferralCode.school_id == m.school_id,
+        or_(ReferralCode.code.ilike(pattern), ReferralCode.label.ilike(pattern)),
+    )
+    if not privileged:
+        stmt = stmt.filter(ReferralCode.owner_member_id == m.id)
+    rows = db.scalars(stmt.order_by(ReferralCode.created.desc()).limit(limit)).all()
+    return [
+        SearchResultItem(
+            entity_type="referral",
+            entity_id=str(ref.id),
+            title=f"{ref.code} · {ref.label}",
+            subtitle=f"{ref.source_type} referral",
+            route="/referrals",
+            metadata={"active": ref.active},
+        )
+        for ref in rows
+    ]
+
+
 for _builtin in (
     _search_learners,
+    _search_enquiries,
+    _search_enrollments,
     _search_members,
     _search_instructors,
+    _search_courses,
+    _search_referrals,
     _search_schools,
 ):
     register_search_provider(_builtin)
