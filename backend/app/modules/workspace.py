@@ -77,6 +77,18 @@ class RecentDestination(BaseModel):
     entity_type: str | None = Field(None, max_length=40)
 
 
+class UsersViewPrefs(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    default_tab: Literal["members", "invitations"] = "members"
+    sort_by: Literal["name", "email", "role", "status", "joined", "last_active"] = "name"
+    sort_dir: Literal["asc", "desc"] = "asc"
+    group_by: Literal["none", "role", "status"] = "none"
+    page_size: int = Field(20, ge=10, le=100)
+    visible_columns: list[
+        Literal["email", "roles", "status", "joined", "last_active"]
+    ] = Field(default_factory=lambda: ["email", "roles", "status", "joined", "last_active"])
+
+
 class WorkspacePreferenceUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
     theme: Literal["system", "light", "dark"] | None = None
@@ -90,6 +102,7 @@ class WorkspacePreferenceUpdate(BaseModel):
     sidebar_collapsed: bool | None = None
     default_destination: str | None = Field(None, max_length=80)
     recent_destinations: list[RecentDestination] | None = Field(None, max_length=10)
+    users_view_prefs: UsersViewPrefs | None = None
 
     @field_validator("pinned_actions")
     @classmethod
@@ -149,6 +162,7 @@ def _serialize_workspace_pref(wp: WorkspacePreference | None):
             "sidebar_collapsed": False,
             "default_destination": None,
             "recent_destinations": [],
+            "users_view_prefs": None,
         }
     return {
         "pinned_actions": wp.pinned_actions,
@@ -157,6 +171,7 @@ def _serialize_workspace_pref(wp: WorkspacePreference | None):
         "sidebar_collapsed": wp.sidebar_collapsed,
         "default_destination": wp.default_destination,
         "recent_destinations": wp.recent_destinations or [],
+        "users_view_prefs": wp.users_view_prefs,
     }
 
 
@@ -287,6 +302,7 @@ def update_preferences(data: WorkspacePreferenceUpdate, db: DB, actor: Actor):
             data.sidebar_collapsed,
             data.default_destination,
             data.recent_destinations,
+            data.users_view_prefs,
         )
     )
     if has_workspace_fields:
@@ -320,6 +336,8 @@ def update_preferences(data: WorkspacePreferenceUpdate, db: DB, actor: Actor):
             wp.recent_destinations = [
                 item.model_dump() for item in data.recent_destinations[:10]
             ]
+        if data.users_view_prefs is not None:
+            wp.users_view_prefs = data.users_view_prefs.model_dump()
 
     return {"ok": True}
 

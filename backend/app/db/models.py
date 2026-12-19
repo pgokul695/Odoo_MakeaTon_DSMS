@@ -205,6 +205,7 @@ class WorkspacePreference(Tenant, Base):
     sidebar_collapsed: Mapped[bool] = col(default=False, server_default="false")
     default_destination: Mapped[str | None]
     recent_destinations: Mapped[list] = col(JSON, default=list)
+    users_view_prefs: Mapped[dict | None] = col(JSON, default=None)
     updated: Mapped[datetime] = col(server_default=func.now(), onupdate=func.now())
     __table_args__ = (
         member_fk("member_id"),

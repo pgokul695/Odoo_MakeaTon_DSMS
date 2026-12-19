@@ -35,6 +35,7 @@ Directly adopts the portfolio's `command-palette.tsx` visual treatment (`--scrim
 
 ## Reusable Contextual Primitives (`frontend/src/components/ui/`)
 
-- `Drawer.tsx`: Slide-over panel for focused contextual forms (e.g., learner profile & guardian viewer, quick-link customization).
-- `Dialog.tsx`: Modal confirmation dialog (e.g., deactivating a member, resetting workspace defaults).
+- `Drawer.tsx`: Slide-over panel for focused contextual forms (e.g., learner profile & guardian viewer, quick-link customization, user details, invite user).
+- `Dialog.tsx`: Modal confirmation dialog (e.g., deactivating memberships, bulk role/status confirmations, resetting workspace defaults).
 - `ActionMenu.tsx`: Accessible row action menu.
+- `DataTableControls.tsx`: Reusable `IndeterminateCheckbox`, `SortableHeader`, `BulkActionBar`, and `PaginationBar` primitives powering `/users` (desktop table + mobile card list sharing the same selection and filter model).

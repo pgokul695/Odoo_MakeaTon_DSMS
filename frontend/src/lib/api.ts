@@ -24,6 +24,14 @@ export type RecentDestination = {
   route: string;
   entity_type?: string | null;
 };
+export type UsersViewPrefs = {
+  default_tab: "members" | "invitations";
+  sort_by: "name" | "email" | "role" | "status" | "joined" | "last_active";
+  sort_dir: "asc" | "desc";
+  group_by: "none" | "role" | "status";
+  page_size: number;
+  visible_columns: Array<"email" | "roles" | "status" | "joined" | "last_active">;
+};
 export type WorkspacePreferences = {
   pinned_actions: string[] | null;
   widget_order: string[] | null;
@@ -31,6 +39,7 @@ export type WorkspacePreferences = {
   sidebar_collapsed: boolean;
   default_destination: string | null;
   recent_destinations: RecentDestination[];
+  users_view_prefs?: UsersViewPrefs | null;
 };
 export type ActiveSchoolContext = {
   id: string;
@@ -217,6 +226,7 @@ export function savePreferences(values: {
   sidebar_collapsed?: boolean;
   default_destination?: string | null;
   recent_destinations?: RecentDestination[];
+  users_view_prefs?: UsersViewPrefs;
 }) {
   return api("/preferences", values, "PATCH");
 }

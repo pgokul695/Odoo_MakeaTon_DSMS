@@ -2,9 +2,9 @@ from datetime import date
 from typing import Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import func, or_, select
+from sqlalchemy import String, case, cast, func, or_, select
 
 from app.core.permissions import (
     Actor,
@@ -28,6 +28,7 @@ from app.db.models import (
     User,
 )
 from app.db.session import DB
+from app.modules.auth import authority, outstanding, send_invite
 from app.modules.notifications import notify
 
 router = APIRouter(prefix="/schools/{school_id}")
@@ -173,36 +174,130 @@ def directory_paged(
     db: DB,
     m: Member,
     q: str | None = Query(None, max_length=100),
-    role: str | None = Query(None),
+    role: list[str] | None = Query(None),
     status: Literal["all", "active", "inactive", "pending"] = Query("all"),
+    verified: Literal["all", "verified", "unverified"] = Query("all"),
+    sort_by: Literal["name", "email", "role", "status", "joined", "last_active"] = Query("name"),
+    sort_dir: Literal["asc", "desc"] = Query("asc"),
+    group_by: Literal["none", "role", "status"] = Query("none"),
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
 ):
     require(roles(db, m) & {"owner", "admin", "office"})
-    stmt = select(Membership, User).join(User).filter(Membership.school_id == m.school_id)
+    sid = m.school_id
+    stmt = select(Membership, User).join(User).filter(Membership.school_id == sid)
     if q and q.strip():
         pat = f"%{q.strip()}%"
-        stmt = stmt.filter(or_(User.name.ilike(pat), User.email.ilike(pat)))
+        stmt = stmt.filter(
+            or_(
+                User.name.ilike(pat),
+                User.email.ilike(pat),
+                User.phone.ilike(pat),
+                cast(Membership.id, String).ilike(pat),
+            )
+        )
     if role:
-        role_sub = select(Role.member_id).filter_by(school_id=m.school_id, role=role)
+        role_sub = select(Role.member_id).filter(
+            Role.school_id == sid, Role.role.in_(role)
+        )
         stmt = stmt.filter(Membership.id.in_(role_sub))
     if status == "active":
-        stmt = stmt.filter(Membership.active.is_(True), User.verified.is_(True))
+        stmt = stmt.filter(Membership.active.is_(True))
     elif status == "inactive":
         stmt = stmt.filter(Membership.active.is_(False))
     elif status == "pending":
         stmt = stmt.filter(Membership.active.is_(True), User.verified.is_(False))
+    if verified == "verified":
+        stmt = stmt.filter(User.verified.is_(True))
+    elif verified == "unverified":
+        stmt = stmt.filter(User.verified.is_(False))
 
-    total = int(
-        db.scalar(select(func.count()).select_from(stmt.subquery())) or 0
+    total = int(db.scalar(select(func.count()).select_from(stmt.subquery())) or 0)
+
+    primary_role_sq = (
+        select(func.min(Role.role))
+        .where(Role.school_id == Membership.school_id, Role.member_id == Membership.id)
+        .correlate(Membership)
+        .scalar_subquery()
     )
+    status_expr = case(
+        (Membership.active.is_(False), "inactive"),
+        (User.verified.is_(False), "pending"),
+        else_="active",
+    )
+
+    group_counts: dict[str, int] = {}
+    if group_by == "status":
+        all_filtered = db.execute(
+            stmt.with_only_columns(status_expr, func.count()).group_by(status_expr)
+        ).all()
+        group_counts = {str(k): int(v) for k, v in all_filtered}
+    elif group_by == "role":
+        all_filtered = db.execute(
+            stmt.with_only_columns(primary_role_sq, func.count()).group_by(primary_role_sq)
+        ).all()
+        group_counts = {str(k or "unassigned"): int(v) for k, v in all_filtered}
+
+    sort_col = {
+        "name": User.name,
+        "email": User.email,
+        "role": primary_role_sq,
+        "status": status_expr,
+        "joined": Membership.created,
+        "last_active": User.last_login,
+    }[sort_by]
+    primary_order = (
+        sort_col.desc().nulls_last()
+        if sort_dir == "desc"
+        else sort_col.asc().nulls_last()
+    )
+
     rows = db.execute(
-        stmt.order_by(User.name).offset((page - 1) * page_size).limit(page_size)
+        stmt.order_by(primary_order, User.name.asc(), Membership.id.asc())
+        .offset((page - 1) * page_size)
+        .limit(page_size)
     ).all()
+
+    member_ids = [t.id for t, _ in rows]
+    learner_ids = (
+        set(
+            db.scalars(
+                select(Learner.member_id).filter(
+                    Learner.school_id == sid, Learner.member_id.in_(member_ids)
+                )
+            ).all()
+        )
+        if member_ids
+        else set()
+    )
+    instructor_ids = (
+        set(
+            db.scalars(
+                select(Instructor.member_id).filter(
+                    Instructor.school_id == sid, Instructor.member_id.in_(member_ids)
+                )
+            ).all()
+        )
+        if member_ids
+        else set()
+    )
+    school_roles = sorted(
+        set(
+            db.scalars(
+                select(Role.role).filter(Role.school_id == sid).distinct()
+            ).all()
+        )
+    )
+
     return {
         "total": total,
         "page": page,
         "page_size": page_size,
+        "sort_by": sort_by,
+        "sort_dir": sort_dir,
+        "group_by": group_by,
+        "group_counts": group_counts,
+        "available_roles": school_roles,
         "items": [
             {
                 "id": str(t.id),
@@ -213,16 +308,331 @@ def directory_paged(
                 "verified": u.verified,
                 "roles": sorted(roles(db, t)),
                 "created": t.created,
+                "last_login": u.last_login,
+                "has_learner_profile": t.id in learner_ids,
+                "has_instructor_profile": t.id in instructor_ids,
             }
             for t, u in rows
         ],
     }
 
 
+class BulkStatusInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    member_ids: list[UUID] = Field(min_length=1, max_length=100)
+    active: bool
+
+
+class BulkRolesInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    member_ids: list[UUID] = Field(min_length=1, max_length=100)
+    operation: Literal["add", "remove"]
+    role: str = Field(min_length=1, max_length=32)
+
+
+@router.post("/members/bulk/status")
+def bulk_member_status(data: BulkStatusInput, db: DB, m: Manager, actor: Actor):
+    sid = m.school_id
+    lock(db, str(sid))
+    allowed = can_grant(db, m)
+    updated: list[str] = []
+    failed: list[dict[str, str]] = []
+
+    active_admin_ids = set(
+        db.scalars(
+            select(Membership.id)
+            .join(
+                Role,
+                (Role.school_id == Membership.school_id)
+                & (Role.member_id == Membership.id),
+            )
+            .filter(
+                Membership.school_id == sid,
+                Membership.active.is_(True),
+                Role.role.in_(["owner", "admin"]),
+            )
+        ).all()
+    )
+
+    for mid in dict.fromkeys(data.member_ids):
+        t = db.scalar(select(Membership).filter_by(school_id=sid, id=mid))
+        if not t:
+            failed.append({"id": str(mid), "reason": "Membership not found in school"})
+            continue
+        if t.id == m.id:
+            failed.append({"id": str(mid), "reason": "Cannot change your own membership status"})
+            continue
+        target_roles = roles(db, t)
+        if not (target_roles <= allowed and "office" in allowed):
+            failed.append({"id": str(mid), "reason": "Insufficient authority over target roles"})
+            continue
+        if not data.active and (target_roles & {"owner", "admin"}):
+            remaining = active_admin_ids - {t.id}
+            if not remaining:
+                failed.append({"id": str(mid), "reason": "Cannot deactivate the last active administrator"})
+                continue
+            active_admin_ids.discard(t.id)
+        elif data.active and (target_roles & {"owner", "admin"}):
+            active_admin_ids.add(t.id)
+
+        if t.active != data.active:
+            t.active = data.active
+            audit(
+                db,
+                "membership.activated" if t.active else "membership.deactivated",
+                t,
+                actor,
+                sid,
+                bulk=True,
+            )
+            notify(
+                db,
+                t.user_id,
+                "membership.activated" if t.active else "membership.deactivated",
+                "Membership activated" if t.active else "Membership deactivated",
+                "Your school membership status was updated.",
+                school_id=sid,
+                route="/dashboard",
+                entity_type="memberships",
+                entity_id=t.id,
+            )
+        updated.append(str(t.id))
+
+    return {"updated": updated, "failed": failed}
+
+
+@router.post("/members/bulk/roles")
+def bulk_member_roles(data: BulkRolesInput, db: DB, m: Manager, actor: Actor):
+    sid = m.school_id
+    lock(db, str(sid))
+    allowed = can_grant(db, m)
+    require(data.role in allowed, 403, f"Not authorized to {data.operation} role '{data.role}'")
+    updated: list[str] = []
+    failed: list[dict[str, str]] = []
+
+    for mid in dict.fromkeys(data.member_ids):
+        t = db.scalar(select(Membership).filter_by(school_id=sid, id=mid))
+        if not t:
+            failed.append({"id": str(mid), "reason": "Membership not found in school"})
+            continue
+        if t.id == m.id:
+            failed.append({"id": str(mid), "reason": "Cannot modify your own roles"})
+            continue
+        target_roles = roles(db, t)
+        if not (target_roles <= allowed and "office" in allowed):
+            failed.append({"id": str(mid), "reason": "Insufficient authority over target roles"})
+            continue
+        if data.operation == "add":
+            if data.role not in target_roles:
+                assign(db, t, data.role, actor)
+                notify(
+                    db,
+                    t.user_id,
+                    "membership.role_added",
+                    f"Role added: {data.role}",
+                    f"You were granted the {data.role} role.",
+                    school_id=sid,
+                    route="/dashboard",
+                    entity_type="memberships",
+                    entity_id=t.id,
+                )
+            updated.append(str(t.id))
+        else:
+            if data.role not in target_roles:
+                failed.append({"id": str(mid), "reason": f"Member does not hold '{data.role}'"})
+                continue
+            if len(target_roles) <= 1:
+                failed.append({"id": str(mid), "reason": "Member must retain at least one role"})
+                continue
+            role_row = db.scalar(
+                select(Role).filter_by(school_id=sid, member_id=t.id, role=data.role)
+            )
+            if role_row:
+                db.delete(role_row)
+            audit(db, "role.removed", t, actor, sid, role=data.role, bulk=True)
+            notify(
+                db,
+                t.user_id,
+                "membership.role_removed",
+                f"Role removed: {data.role}",
+                f"Your {data.role} role was removed.",
+                school_id=sid,
+                route="/dashboard",
+                entity_type="memberships",
+                entity_id=t.id,
+            )
+            updated.append(str(t.id))
+
+    return {"updated": updated, "failed": failed}
+
+
+@router.get("/invitations/paged")
+def list_invitations_paged(
+    db: DB,
+    m: Manager,
+    q: str | None = Query(None, max_length=100),
+    status: Literal["all", "pending", "accepted", "expired", "revoked"] = Query("all"),
+    sort_by: Literal["email", "role", "created", "expires"] = Query("created"),
+    sort_dir: Literal["asc", "desc"] = Query("desc"),
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=100),
+):
+    sid = m.school_id
+    current_time = now()
+    base = (
+        select(Token, Membership, User)
+        .outerjoin(
+            Membership,
+            (Membership.school_id == Token.school_id)
+            & (Membership.id == Token.inviter),
+        )
+        .outerjoin(User, User.id == Membership.user_id)
+        .filter(Token.school_id == sid, Token.kind == "invite")
+    )
+    if q and q.strip():
+        pat = f"%{q.strip()}%"
+        base = base.filter(or_(Token.email.ilike(pat), Token.role.ilike(pat)))
+
+    inv_status_expr = case(
+        (Token.consumed.is_not(None), "accepted"),
+        (Token.revoked.is_(True), "revoked"),
+        (Token.expires <= current_time, "expired"),
+        else_="pending",
+    )
+    counts_rows = db.execute(
+        select(inv_status_expr, func.count())
+        .select_from(Token)
+        .filter(Token.school_id == sid, Token.kind == "invite")
+        .group_by(inv_status_expr)
+    ).all()
+    counts = {"pending": 0, "accepted": 0, "expired": 0, "revoked": 0}
+    for k, v in counts_rows:
+        counts[str(k)] = int(v)
+
+    if status == "pending":
+        base = base.filter(
+            Token.consumed.is_(None),
+            Token.revoked.is_(False),
+            Token.expires > current_time,
+        )
+    elif status == "accepted":
+        base = base.filter(Token.consumed.is_not(None))
+    elif status == "revoked":
+        base = base.filter(Token.consumed.is_(None), Token.revoked.is_(True))
+    elif status == "expired":
+        base = base.filter(
+            Token.consumed.is_(None),
+            Token.revoked.is_(False),
+            Token.expires <= current_time,
+        )
+
+    total = int(db.scalar(select(func.count()).select_from(base.subquery())) or 0)
+    col_map = {
+        "email": Token.email,
+        "role": Token.role,
+        "created": Token.created,
+        "expires": Token.expires,
+    }[sort_by]
+    order_expr = col_map.desc() if sort_dir == "desc" else col_map.asc()
+    rows = db.execute(
+        base.order_by(order_expr, Token.id.asc())
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+    ).all()
+
+    return {
+        "total": total,
+        "page": page,
+        "page_size": page_size,
+        "counts": counts,
+        "items": [
+            {
+                "id": str(t.id),
+                "email": t.email,
+                "role": t.role,
+                "invited_by": inviter_user.name if inviter_user else "School",
+                "created": t.created,
+                "expires": t.expires,
+                "consumed": t.consumed,
+                "status": (
+                    "accepted"
+                    if t.consumed
+                    else ("revoked" if t.revoked else ("expired" if t.expires <= current_time else "pending"))
+                ),
+            }
+            for t, _, inviter_user in rows
+        ],
+    }
+
+
+class BulkInvitationsInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    invitation_ids: list[UUID] = Field(min_length=1, max_length=50)
+
+
+@router.post("/invitations/bulk/revoke")
+def bulk_revoke_invitations(
+    data: BulkInvitationsInput, db: DB, m: Manager, actor: Actor
+):
+    sid = m.school_id
+    updated: list[str] = []
+    failed: list[dict[str, str]] = []
+    for tid in dict.fromkeys(data.invitation_ids):
+        try:
+            t = outstanding(db, sid, tid)
+            inv_m = authority(db, sid, actor, t.role)
+            require(inv_m.id == t.inviter or roles(db, inv_m) & {"owner", "admin"})
+            t.revoked = True
+            audit(db, "invitation.revoked", t, actor, sid, bulk=True)
+            updated.append(str(tid))
+        except HTTPException as exc:
+            failed.append({"id": str(tid), "reason": str(exc.detail)})
+    return {"updated": updated, "failed": failed}
+
+
+@router.post("/invitations/bulk/resend")
+def bulk_resend_invitations(
+    data: BulkInvitationsInput, db: DB, m: Manager, actor: Actor
+):
+    sid = m.school_id
+    updated: list[str] = []
+    failed: list[dict[str, str]] = []
+    for tid in dict.fromkeys(data.invitation_ids):
+        try:
+            t = outstanding(db, sid, tid)
+            inv_m = authority(db, sid, actor, t.role)
+            require(inv_m.id == t.inviter or roles(db, inv_m) & {"owner", "admin"})
+            res = send_invite(
+                db,
+                Token(
+                    school_id=sid,
+                    email=t.email,
+                    kind="invite",
+                    role=t.role,
+                    inviter=inv_m.id,
+                ),
+                actor,
+            )
+            updated.append(str(res["id"]))
+        except HTTPException as exc:
+            failed.append({"id": str(tid), "reason": str(exc.detail)})
+    return {"updated": updated, "failed": failed}
+
+
 @router.get("/members/{mid}")
 def member_detail(mid: UUID, db: DB, m: Manager):
     t = member(db, m.school_id, mid)
     u = db.get(User, t.user_id)
+    has_learner = bool(
+        db.scalar(
+            select(Learner.id).filter_by(school_id=m.school_id, member_id=t.id)
+        )
+    )
+    has_instructor = bool(
+        db.scalar(
+            select(Instructor.id).filter_by(school_id=m.school_id, member_id=t.id)
+        )
+    )
     events = db.scalars(
         select(Audit)
         .filter(Audit.school_id == m.school_id, Audit.target_id == t.id)
@@ -238,6 +648,9 @@ def member_detail(mid: UUID, db: DB, m: Manager):
         "verified": u.verified,
         "roles": sorted(roles(db, t)),
         "created": t.created,
+        "last_login": u.last_login,
+        "has_learner_profile": has_learner,
+        "has_instructor_profile": has_instructor,
         "recent_activity": [
             {
                 "id": str(a.id),
