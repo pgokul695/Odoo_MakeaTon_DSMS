@@ -626,12 +626,8 @@ export default function UsersPage() {
         <div className="grid gap-3">
           {/* Toolbar */}
           <div className="flex flex-wrap items-center gap-2.5">
-            <div className="relative flex-1 min-w-56">
-              <Search
-                size={16}
-                className="absolute left-3.5 top-1/2 -translate-y-1/2 text-muted"
-                aria-hidden
-              />
+            <div className="flex-1 min-w-56 flex items-center gap-2.5 rounded-xl border border-[var(--control)] bg-[var(--input)] px-3.5 min-h-10 focus-within:border-primary">
+              <Search size={16} className="text-muted shrink-0" aria-hidden />
               <input
                 type="search"
                 value={searchInput}
@@ -641,12 +637,12 @@ export default function UsersPage() {
                 }}
                 placeholder="Search name, email, phone, or ID…"
                 aria-label="Search school members"
-                className="w-full pl-9 pr-9 min-h-10 py-2 text-sm"
+                className="w-full min-w-0 border-0 bg-transparent p-0 min-h-0 text-sm focus:outline-none"
               />
               {loadingList ? (
                 <LoaderCircle
                   size={15}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-muted motion-safe:animate-spin"
+                  className="text-muted shrink-0 motion-safe:animate-spin"
                   aria-label="Searching"
                 />
               ) : (
@@ -655,7 +651,7 @@ export default function UsersPage() {
                     type="button"
                     aria-label="Clear search"
                     onClick={() => setSearchInput("")}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted hover:text-foreground"
+                    className="text-muted hover:text-foreground shrink-0"
                   >
                     <X size={15} />
                   </button>
@@ -721,7 +717,7 @@ export default function UsersPage() {
                 Columns
               </button>
               {showColPicker && (
-                <div className="panel absolute right-0 mt-1 w-48 p-2.5 shadow-xl z-20 grid gap-1.5 text-xs">
+                <div className="panel absolute right-0 mt-1 w-52 p-3 shadow-xl z-20 grid gap-2 text-sm">
                   {(
                     [
                       ["email", "Email"],
@@ -733,7 +729,7 @@ export default function UsersPage() {
                   ).map(([colKey, label]) => (
                     <label
                       key={colKey}
-                      className="flex items-center gap-2 font-normal cursor-pointer"
+                      className="flex items-center gap-2.5 font-normal cursor-pointer whitespace-nowrap"
                     >
                       <input
                         type="checkbox"
@@ -745,9 +741,9 @@ export default function UsersPage() {
                           setVisibleCols(next);
                           persistViewPrefs({ visible_columns: next });
                         }}
-                        className="size-4 min-h-0 w-4 mt-0"
+                        className="size-4 shrink-0"
                       />
-                      {label}
+                      <span>{label}</span>
                     </label>
                   ))}
                 </div>

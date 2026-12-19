@@ -160,7 +160,7 @@ label,
   font-size: 0.875rem;
   font-weight: 600;
 }
-input,
+input:not([type="checkbox"]):not([type="radio"]),
 select {
   background: var(--input);
   border: 1px solid var(--control);
@@ -172,12 +172,18 @@ select {
   max-width: 100%;
   min-height: 46px;
 }
+input[type="checkbox"],
+input[type="radio"] {
+  accent-color: var(--primary);
+  cursor: pointer;
+  flex-shrink: 0;
+}
 input::placeholder {
   color: var(--muted);
 }
-label input,
+label input:not([type="checkbox"]):not([type="radio"]),
 label select,
-.field input {
+.field input:not([type="checkbox"]):not([type="radio"]) {
   display: block;
   margin-top: 7px;
   width: 100%;
