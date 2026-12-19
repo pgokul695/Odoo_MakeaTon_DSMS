@@ -64,6 +64,7 @@ class Membership(Tenant, Base):
     __tablename__ = "memberships"
     user_id: Mapped[UUID] = col(ForeignKey("users.id"))
     active: Mapped[bool] = col(default=True)
+    status: Mapped[str] = col(default="active", server_default="active")
     __table_args__ = (
         UniqueConstraint("school_id", "user_id"),
         UniqueConstraint("school_id", "id"),
@@ -85,6 +86,9 @@ class Instructor(Profile, Base):
     __tablename__ = "instructors"
     phone: Mapped[str | None]
     engagement_status: Mapped[str] = col(default="active", server_default="active")
+    status_reason: Mapped[str | None]
+    status_effective_at: Mapped[datetime | None]
+    status_notes: Mapped[str | None]
     vehicle_categories: Mapped[list] = col(JSON, default=list)
     licence_number: Mapped[str | None]
     licence_expiry: Mapped[date | None] = col(Date, default=None)
@@ -150,6 +154,10 @@ class Learner(Profile, Base):
     default_turnaround_minutes: Mapped[int] = col(default=5, server_default="5")
     booking_freeze_hours: Mapped[int] = col(default=1, server_default="1")
     schedule_version: Mapped[int] = col(default=1, server_default="1")
+    lifecycle_status: Mapped[str] = col(default="active", server_default="active")
+    status_reason: Mapped[str | None]
+    status_effective_at: Mapped[datetime | None]
+    status_notes: Mapped[str | None]
     notes: Mapped[str | None]
     __table_args__ = (
         member_fk("member_id"),
@@ -316,6 +324,7 @@ class Course(Tenant, Base):
     additional_sessions: Mapped[dict] = col(JSON, default=dict)
     included_services: Mapped[list] = col(JSON, default=list)
     active: Mapped[bool] = col(default=True, server_default="true")
+    lifecycle_status: Mapped[str] = col(default="active", server_default="active")
     version: Mapped[int] = col(default=1, server_default="1")
     updated: Mapped[datetime] = col(server_default=func.now(), onupdate=func.now())
     __table_args__ = (
@@ -768,6 +777,11 @@ class Vehicle(Tenant, Base):
     puc_valid_upto: Mapped[date | None] = col(Date, default=None)
     fitness_valid_upto: Mapped[date | None] = col(Date, default=None)
     operational_status: Mapped[str] = col(default="available", server_default="available")
+    status_reason: Mapped[str | None]
+    status_effective_at: Mapped[datetime | None]
+    status_notes: Mapped[str | None]
+    disposal_date: Mapped[date | None] = col(Date, default=None)
+    disposal_notes: Mapped[str | None]
     source_type: Mapped[str] = col(
         default="MANUAL_ENTRY", server_default="MANUAL_ENTRY"
     )

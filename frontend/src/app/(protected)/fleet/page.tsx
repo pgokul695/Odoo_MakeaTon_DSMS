@@ -461,13 +461,19 @@ export default function FleetPage() {
               className="w-auto"
               aria-label="Filter by status"
             >
-              <option value="">All statuses</option>
+              <option value="">All active fleet</option>
               <option value="available">Available</option>
+              <option value="unavailable">Unavailable</option>
+              <option value="maintenance">Maintenance</option>
+              <option value="out_of_service">Out of service</option>
               <option value="temporarily_unavailable">Temporarily unavailable</option>
               <option value="inspection_required">Inspection required</option>
               <option value="under_maintenance">Under maintenance</option>
               <option value="compliance_restricted">Compliance restricted</option>
               <option value="retired">Retired</option>
+              <option value="disposed">Disposed / Sold</option>
+              <option value="archived">Archived</option>
+              <option value="all">All (incl. archived)</option>
             </select>
             <select
               value={table.filters.compliance_status || ""}

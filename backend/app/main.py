@@ -35,6 +35,7 @@ from app.modules import (
     interest_forms,
     learning,
     licences,
+    lifecycle,
     notifications,
     recovery,
     referrals,
@@ -52,6 +53,7 @@ app = FastAPI(title=settings.app_name)
 for router in [
     auth.router,
     schools.router,
+    lifecycle.router,
     workspace.router,
     search.router,
     notifications.router,

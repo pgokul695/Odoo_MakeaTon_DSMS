@@ -433,8 +433,12 @@ def list_vehicles_paged(
         )
     if category:
         stmt = stmt.filter(Vehicle.vehicle_category == category)
-    if status:
+    if status == "all":
+        pass
+    elif status:
         stmt = stmt.filter(Vehicle.operational_status == status)
+    else:
+        stmt = stmt.filter(~Vehicle.operational_status.in_(["archived", "disposed"]))
 
     sort_col = {
         "fleet_code": Vehicle.fleet_code,
