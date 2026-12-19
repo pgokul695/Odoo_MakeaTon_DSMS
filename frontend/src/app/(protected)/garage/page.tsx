@@ -3,8 +3,11 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { Plus, Wrench } from "lucide-react";
 import { useWorkspace } from "../../../components/WorkspaceContext";
+import { DataTable, type DataColumn } from "../../../components/ui/DataTable";
 import { Drawer } from "../../../components/ui/Drawer";
+import { StatusBadge } from "../../../components/ui/StatusBadge";
 import { api } from "../../../lib/api";
+import { useServerTable } from "../../../lib/useServerTable";
 
 type WorkOrder = {
   id: string;
@@ -46,32 +49,43 @@ export default function GaragePage() {
     low_stock_parts: number;
     mechanics: Array<{ member_id: string; name: string; role: string }>;
   } | null>(null);
-  const [workOrders, setWorkOrders] = useState<WorkOrder[]>([]);
-  const [parts, setParts] = useState<PartItem[]>([]);
   const [vehicles, setVehicles] = useState<Array<{ id: string; fleet_code: string; registration_number: string }>>([]);
   const [showCreateWo, setShowCreateWo] = useState(false);
   const [showCreatePart, setShowCreatePart] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
+  const woTable = useServerTable<WorkOrder>({
+    schoolId: enabled ? school?.id : undefined,
+    endpoint: school && enabled ? `/schools/${school.id}/garage/work-orders/paged` : "",
+    defaultSortBy: "created",
+    defaultSortDir: "desc",
+    defaultPageSize: 25,
+    initialFilters: { status: "", priority: "" },
+  });
+
+  const partsTable = useServerTable<PartItem>({
+    schoolId: enabled && perms.has("garage.inventory.read") ? school?.id : undefined,
+    endpoint: school && enabled && perms.has("garage.inventory.read") ? `/schools/${school.id}/garage/parts/paged` : "",
+    defaultSortBy: "name",
+    defaultSortDir: "asc",
+    defaultPageSize: 25,
+  });
+
   const load = useCallback(async () => {
     if (!school || !enabled) return;
     setError("");
     try {
-      const [ov, wos, pts, vehs] = await Promise.all([
+      const [ov, vehs] = await Promise.all([
         api<typeof overview>(`/schools/${school.id}/garage/overview`),
-        api<WorkOrder[]>(`/schools/${school.id}/garage/work-orders`),
-        perms.has("garage.inventory.read")
-          ? api<PartItem[]>(`/schools/${school.id}/garage/parts`)
-          : Promise.resolve([]),
         api<{ items: Array<{ id: string; fleet_code: string; registration_number: string }> }>(
-          `/schools/${school.id}/vehicles/paged?page_size=100`,
+          `/schools/${school.id}/vehicles/paged?page_size=50`,
         ),
       ]);
       setOverview(ov);
-      setWorkOrders(wos);
-      setParts(pts);
       setVehicles(vehs.items);
+      woTable.refresh();
+      if (perms.has("garage.inventory.read")) partsTable.refresh();
     } catch (e) {
       setError((e as Error).message);
     }
@@ -242,7 +256,7 @@ export default function GaragePage() {
           className={tab === "work_orders" ? "btn-primary text-xs" : "btn-secondary text-xs"}
           onClick={() => setTab("work_orders")}
         >
-          Work orders ({workOrders.length})
+          Work orders ({woTable.total})
         </button>
         {perms.has("garage.inventory.read") && (
           <button
@@ -250,90 +264,182 @@ export default function GaragePage() {
             className={tab === "parts" ? "btn-primary text-xs" : "btn-secondary text-xs"}
             onClick={() => setTab("parts")}
           >
-            Parts inventory ({parts.length})
+            Parts inventory ({partsTable.total})
           </button>
         )}
       </div>
 
       {tab === "work_orders" && (
-        <div className="grid gap-3">
-          {workOrders.map((wo) => (
-            <div key={wo.id} className="panel flex flex-wrap items-center justify-between gap-3">
-              <div className="grid gap-1">
-                <div className="flex items-center gap-2">
-                  <span className="font-semibold">{wo.work_order_code}</span>
-                  <span className="badge">{wo.status.replaceAll("_", " ")}</span>
-                  <span className="badge badge-warning">{wo.priority}</span>
+        <DataTable<WorkOrder>
+          rows={woTable.rows}
+          rowKey={(wo) => wo.id}
+          columns={[
+            {
+              key: "code",
+              header: "Work Order",
+              cell: (wo) => (
+                <div>
+                  <div className="font-semibold">{wo.work_order_code}</div>
+                  <div className="text-xs text-muted">{wo.vehicle_fleet_code} ({wo.vehicle_registration})</div>
                 </div>
-                <p className="text-sm">
-                  {wo.vehicle_fleet_code} ({wo.vehicle_registration}) — {wo.reported_problem}
-                </p>
-                <p className="text-xs text-muted">
-                  Mechanic: {wo.assigned_mechanic_name || "Unassigned"} · Post-repair inspection:{" "}
-                  {wo.requires_inspection ? "Required" : "Not required"}
-                </p>
-              </div>
-              <div className="flex flex-wrap gap-1.5">
-                {["OPEN", "ASSIGNED", "WAITING_FOR_PARTS"].includes(wo.status) && (
-                  <button type="button" className="btn-secondary text-xs" disabled={busy} onClick={() => void transitionWo(wo.id, "IN_PROGRESS")}>
-                    Start work
-                  </button>
-                )}
-                {wo.status === "IN_PROGRESS" && perms.has("garage.work_orders.complete") && (
-                  <button type="button" className="btn-secondary text-xs" disabled={busy} onClick={() => void transitionWo(wo.id, "REPAIR_COMPLETED")}>
-                    Complete repair
-                  </button>
-                )}
-                {["REPAIR_COMPLETED", "AWAITING_INSPECTION"].includes(wo.status) &&
-                  (perms.has("garage.inspections.manage") || perms.has("fleet.restrictions.resolve")) && (
-                    <button type="button" className="btn-primary text-xs" disabled={busy} onClick={() => void transitionWo(wo.id, "CLOSED", true)}>
-                      Certify & close
+              ),
+            },
+            {
+              key: "problem",
+              header: "Problem & Mechanic",
+              cell: (wo) => (
+                <div>
+                  <div className="text-sm">{wo.reported_problem}</div>
+                  <div className="text-xs text-muted">
+                    Mechanic: {wo.assigned_mechanic_name || "Unassigned"} · Inspection: {wo.requires_inspection ? "Required" : "Optional"}
+                  </div>
+                </div>
+              ),
+            },
+            {
+              key: "priority",
+              header: "Priority",
+              sortKey: "priority",
+              cell: (wo) => <StatusBadge status={wo.priority} />,
+            },
+            {
+              key: "status",
+              header: "Status",
+              sortKey: "status",
+              cell: (wo) => <StatusBadge status={wo.status} />,
+            },
+            {
+              key: "actions",
+              header: "Actions",
+              cell: (wo) => (
+                <div className="flex flex-wrap gap-1.5">
+                  {["OPEN", "ASSIGNED", "WAITING_FOR_PARTS"].includes(wo.status) && (
+                    <button type="button" className="btn-secondary text-xs" disabled={busy} onClick={() => void transitionWo(wo.id, "IN_PROGRESS")}>
+                      Start work
                     </button>
                   )}
-              </div>
-            </div>
-          ))}
-          {workOrders.length === 0 && <p className="text-sm text-muted">No work orders yet.</p>}
-        </div>
+                  {wo.status === "IN_PROGRESS" && perms.has("garage.work_orders.complete") && (
+                    <button type="button" className="btn-secondary text-xs" disabled={busy} onClick={() => void transitionWo(wo.id, "REPAIR_COMPLETED")}>
+                      Complete repair
+                    </button>
+                  )}
+                  {["REPAIR_COMPLETED", "AWAITING_INSPECTION"].includes(wo.status) &&
+                    (perms.has("garage.inspections.manage") || perms.has("fleet.restrictions.resolve")) && (
+                      <button type="button" className="btn-primary text-xs" disabled={busy} onClick={() => void transitionWo(wo.id, "CLOSED", true)}>
+                        Certify & close
+                      </button>
+                    )}
+                </div>
+              ),
+            },
+          ] satisfies DataColumn<WorkOrder>[]}
+          total={woTable.total}
+          page={woTable.page}
+          pageSize={woTable.pageSize}
+          loading={woTable.loading}
+          error={woTable.error}
+          search={woTable.searchInput}
+          onSearchChange={woTable.setSearchInput}
+          searchPlaceholder="Search work order code or problem..."
+          sortBy={woTable.sortBy}
+          sortDir={woTable.sortDir}
+          onSort={woTable.toggleSort}
+          onPageChange={woTable.setPage}
+          onPageSizeChange={woTable.setPageSize}
+          onRefresh={() => void load()}
+          emptyTitle="No work orders yet."
+          filters={
+            <>
+              <select
+                value={woTable.filters.status || ""}
+                onChange={(e) => woTable.setFilter("status", e.target.value)}
+                className="w-auto"
+                aria-label="Filter by work order status"
+              >
+                <option value="">All statuses</option>
+                <option value="OPEN">Open</option>
+                <option value="ASSIGNED">Assigned</option>
+                <option value="IN_PROGRESS">In progress</option>
+                <option value="REPAIR_COMPLETED">Repair completed</option>
+                <option value="CLOSED">Closed</option>
+              </select>
+              <select
+                value={woTable.filters.priority || ""}
+                onChange={(e) => woTable.setFilter("priority", e.target.value)}
+                className="w-auto"
+                aria-label="Filter by priority"
+              >
+                <option value="">All priorities</option>
+                <option value="low">Low</option>
+                <option value="medium">Medium</option>
+                <option value="high">High</option>
+                <option value="critical">Critical</option>
+              </select>
+            </>
+          }
+        />
       )}
 
       {tab === "parts" && (
-        <div className="panel p-0 overflow-x-auto">
-          <table className="w-full text-sm border-collapse">
-            <thead>
-              <tr className="border-b border-[var(--border)] text-left text-xs uppercase text-muted">
-                <th className="p-3">Part code</th>
-                <th className="p-3">Name</th>
-                <th className="p-3">Stock</th>
-                <th className="p-3">Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {parts.map((p) => (
-                <tr key={p.id} className="border-b border-[var(--border)] last:border-0">
-                  <td className="p-3 font-medium">{p.part_code}</td>
-                  <td className="p-3">{p.name}</td>
-                  <td className="p-3">
-                    {p.quantity} {p.unit}{" "}
-                    {p.low_stock && <span className="badge badge-warning ml-1">Low stock</span>}
-                  </td>
-                  <td className="p-3">
-                    {perms.has("garage.inventory.manage") && (
-                      <div className="flex gap-1.5">
-                        <button type="button" className="btn-secondary text-xs px-2 py-0.5" disabled={busy} onClick={() => void adjustStock(p.id, "IN")}>
-                          +1 In
-                        </button>
-                        <button type="button" className="btn-secondary text-xs px-2 py-0.5" disabled={busy || p.quantity <= 0} onClick={() => void adjustStock(p.id, "OUT")}>
-                          -1 Out
-                        </button>
-                      </div>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <DataTable<PartItem>
+          rows={partsTable.rows}
+          rowKey={(p) => p.id}
+          columns={[
+            {
+              key: "part_code",
+              header: "Part code",
+              sortKey: "part_code",
+              cell: (p) => <span className="font-medium">{p.part_code}</span>,
+            },
+            {
+              key: "name",
+              header: "Name",
+              sortKey: "name",
+              cell: (p) => p.name,
+            },
+            {
+              key: "quantity",
+              header: "Stock",
+              sortKey: "quantity",
+              cell: (p) => (
+                <span>
+                  {p.quantity} {p.unit}{" "}
+                  {p.low_stock && <StatusBadge status="low_stock" label="Low stock" />}
+                </span>
+              ),
+            },
+            {
+              key: "actions",
+              header: "Actions",
+              cell: (p) =>
+                perms.has("garage.inventory.manage") ? (
+                  <div className="flex gap-1.5">
+                    <button type="button" className="btn-secondary text-xs px-2 py-0.5" disabled={busy} onClick={() => void adjustStock(p.id, "IN")}>
+                      +1 In
+                    </button>
+                    <button type="button" className="btn-secondary text-xs px-2 py-0.5" disabled={busy || p.quantity <= 0} onClick={() => void adjustStock(p.id, "OUT")}>
+                      -1 Out
+                    </button>
+                  </div>
+                ) : null,
+            },
+          ] satisfies DataColumn<PartItem>[]}
+          total={partsTable.total}
+          page={partsTable.page}
+          pageSize={partsTable.pageSize}
+          loading={partsTable.loading}
+          error={partsTable.error}
+          search={partsTable.searchInput}
+          onSearchChange={partsTable.setSearchInput}
+          searchPlaceholder="Search part code or name..."
+          sortBy={partsTable.sortBy}
+          sortDir={partsTable.sortDir}
+          onSort={partsTable.toggleSort}
+          onPageChange={partsTable.setPage}
+          onPageSizeChange={partsTable.setPageSize}
+          onRefresh={() => void load()}
+          emptyTitle="No spare parts yet."
+        />
       )}
 
       <Drawer open={showCreateWo} onClose={() => setShowCreateWo(false)} title="Create work order">

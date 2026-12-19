@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.pagination import paginate_scalars, resolve_sort
 from app.core.permissions import Actor, Member, learner, roles
 from app.core.security import audit, now, require
 from app.db.models import Learner, TransportRecord, TransportSyncEvent
@@ -356,6 +357,33 @@ def list_transport_records(
         stmt = stmt.filter_by(review_status=review_status)
     rows = db.scalars(stmt.order_by(TransportRecord.last_synced_at.desc()).limit(100)).all()
     return {"items": [_serialize_record(r) for r in rows]}
+
+
+@router.get("/records/paged")
+def list_transport_records_paged(
+    db: DB,
+    m: Member,
+    q: str = Query("", max_length=120),
+    record_type: str = Query("all"),
+    review_status: str = Query("all"),
+    page: int = Query(1, ge=1),
+    page_size: int = Query(25, ge=1, le=100),
+):
+    _require_staff(db, m)
+    stmt = select(TransportRecord).filter_by(school_id=m.school_id)
+    if record_type != "all":
+        stmt = stmt.filter_by(record_type=record_type)
+    if review_status != "all":
+        stmt = stmt.filter_by(review_status=review_status)
+    if q.strip():
+        stmt = stmt.filter(TransportRecord.external_key.ilike(f"%{q.strip()}%"))
+    rows, meta = paginate_scalars(
+        db,
+        stmt.order_by(TransportRecord.last_synced_at.desc(), TransportRecord.id.desc()),
+        page=page,
+        page_size=page_size,
+    )
+    return {"items": [_serialize_record(r) for r in rows], **meta}
 
 
 @router.post("/records/{record_id}/review")

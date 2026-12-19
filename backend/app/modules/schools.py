@@ -6,6 +6,7 @@ from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import String, case, cast, func, or_, select
 
+from app.core.pagination import paginate_rows, resolve_sort
 from app.core.permissions import (
     Actor,
     Manager,
@@ -19,11 +20,15 @@ from app.core.permissions import (
 from app.core.security import audit, lock, now, require
 from app.db.models import (
     Audit,
+    Course,
+    Enrollment,
     Guardian,
     Instructor,
+    Invoice,
     Learner,
     Membership,
     Role,
+    ScheduledLesson,
     Token,
     User,
 )
@@ -167,6 +172,154 @@ def list_learners(db: DB, m: Member):
         }
         for learner_row, _, user_row in rows
     ]
+
+
+@router.get("/learners/paged")
+def list_learners_paged(
+    db: DB,
+    m: Member,
+    q: str = Query("", max_length=120),
+    status: str = Query("all"),
+    instructor_id: str = Query("all"),
+    sort_by: Literal["name", "joined", "status"] = Query("name"),
+    sort_dir: Literal["asc", "desc"] = Query("asc"),
+    group_by: Literal["none", "instructor", "status"] = Query("none"),
+    page: int = Query(1, ge=1),
+    page_size: int = Query(25, ge=1, le=100),
+):
+    sid = m.school_id
+    r = roles(db, m)
+    privileged = bool(r & {"owner", "admin", "office"})
+    stmt = (
+        select(Learner, Membership, User)
+        .join(
+            Membership,
+            (Membership.school_id == Learner.school_id)
+            & (Membership.id == Learner.member_id),
+        )
+        .join(User, User.id == Membership.user_id)
+        .filter(Learner.school_id == sid, Membership.active.is_(True))
+    )
+    if not privileged:
+        conditions = []
+        if "student" in r:
+            conditions.append(Learner.member_id == m.id)
+        if "instructor" in r:
+            conditions.append(Learner.instructor_id == m.id)
+        if "parent" in r:
+            linked_ids = select(Guardian.learner_id).filter_by(
+                school_id=sid, parent_id=m.id, active=True
+            )
+            conditions.append(Learner.member_id.in_(linked_ids))
+        if not conditions:
+            return {"items": [], "page": page, "page_size": page_size, "total": 0, "total_pages": 1, "has_next": False, "has_previous": False, "group_counts": {}}
+        stmt = stmt.filter(or_(*conditions))
+
+    if instructor_id != "all":
+        try:
+            stmt = stmt.filter(Learner.instructor_id == UUID(instructor_id))
+        except ValueError:
+            pass
+    if status != "all":
+        enr_sub = select(Enrollment.learner_id).filter_by(school_id=sid, status=status)
+        if status == "NONE":
+            all_enr_sub = select(Enrollment.learner_id).filter_by(school_id=sid)
+            stmt = stmt.filter(~Learner.member_id.in_(all_enr_sub))
+        else:
+            stmt = stmt.filter(Learner.member_id.in_(enr_sub))
+    if q.strip():
+        pat = f"%{q.strip()}%"
+        conds = [Learner.display_name.ilike(pat), User.name.ilike(pat)]
+        if privileged:
+            conds.extend([User.email.ilike(pat), Learner.phone.ilike(pat), User.phone.ilike(pat)])
+        stmt = stmt.filter(or_(*conds))
+
+    p_col, s_col = resolve_sort(
+        sort_by,
+        sort_dir,
+        {"name": User.name, "joined": Membership.created, "status": Learner.learner_licence_status},
+        "name",
+        Learner.member_id,
+    )
+    rows, meta = paginate_rows(db, stmt.order_by(p_col, s_col), page=page, page_size=page_size)
+    page_lids = [lr.member_id for lr, _, _ in rows]
+
+    # Batch-load summaries ONLY for the current page's rows
+    enr_map: dict[UUID, Enrollment] = {}
+    inst_names: dict[UUID, str] = {}
+    lesson_counts: dict[UUID, int] = {}
+    due_map: dict[UUID, int] = {}
+
+    if page_lids:
+        for enr in db.scalars(
+            select(Enrollment)
+            .filter(Enrollment.school_id == sid, Enrollment.learner_id.in_(page_lids))
+            .order_by(Enrollment.created.desc())
+        ).all():
+            if enr.learner_id not in enr_map:
+                enr_map[enr.learner_id] = enr
+
+        inst_ids = {lr.instructor_id for lr, _, _ in rows if lr.instructor_id}
+        if inst_ids:
+            for mid, uname in db.execute(
+                select(Membership.id, User.name)
+                .join(User, User.id == Membership.user_id)
+                .filter(Membership.school_id == sid, Membership.id.in_(inst_ids))
+            ).all():
+                inst_names[mid] = uname
+
+        for lid, cnt in db.execute(
+            select(ScheduledLesson.learner_id, func.count(ScheduledLesson.id))
+            .filter(
+                ScheduledLesson.school_id == sid,
+                ScheduledLesson.learner_id.in_(page_lids),
+                ScheduledLesson.status == "COMPLETED",
+            )
+            .group_by(ScheduledLesson.learner_id)
+        ).all():
+            lesson_counts[lid] = int(cnt)
+
+        if privileged or "parent" in r or "student" in r:
+            for lid, tot, paid in db.execute(
+                select(
+                    Invoice.learner_id,
+                    func.coalesce(func.sum(Invoice.total_paise), 0),
+                    func.coalesce(func.sum(Invoice.paid_paise), 0),
+                )
+                .filter(
+                    Invoice.school_id == sid,
+                    Invoice.learner_id.in_(page_lids),
+                    Invoice.document_status != "VOID",
+                )
+                .group_by(Invoice.learner_id)
+            ).all():
+                due_map[lid] = max(0, int(tot) - int(paid))
+
+    items = []
+    for lr, mem, u in rows:
+        enr = enr_map.get(lr.member_id)
+        snap = enr.course_snapshot if enr and enr.course_snapshot else {}
+        due = due_map.get(lr.member_id, 0)
+        items.append(
+            {
+                "id": str(lr.member_id),
+                "name": lr.display_name or u.name,
+                "email": u.email if privileged else None,
+                "phone": (lr.phone or u.phone) if privileged else None,
+                "course_name": snap.get("name"),
+                "training_category": lr.vehicle_interest,
+                "instructor_id": str(lr.instructor_id) if lr.instructor_id else None,
+                "instructor_name": inst_names.get(lr.instructor_id) if lr.instructor_id else None,
+                "completed_lessons": lesson_counts.get(lr.member_id, 0),
+                "enrollment_status": enr.status if enr else "NONE",
+                "outstanding_paise": due,
+                "payment_status": "PAID" if (enr and due == 0) else ("PENDING" if due > 0 else "NONE"),
+                "joined_at": mem.created.isoformat(),
+                "can_edit": lr.member_id == m.id or bool(r & {"owner", "admin"}),
+            }
+        )
+
+    return {"items": items, "group_counts": {}, **meta}
 
 
 @router.get("/members/paged")
@@ -794,6 +947,70 @@ def list_instructors(db: DB, m: Member):
         }
         for inst, _, u in rows
     ]
+
+
+@router.get("/instructors/paged")
+def list_instructors_paged(
+    db: DB,
+    m: Member,
+    q: str = Query("", max_length=120),
+    category: str = Query("all"),
+    status: str = Query("all"),
+    sort_by: Literal["name", "status"] = Query("name"),
+    sort_dir: Literal["asc", "desc"] = Query("asc"),
+    page: int = Query(1, ge=1),
+    page_size: int = Query(25, ge=1, le=100),
+):
+    r = roles(db, m)
+    require(r & {"owner", "admin", "office", "instructor"})
+    stmt = (
+        select(Instructor, Membership, User)
+        .join(
+            Membership,
+            (Membership.school_id == Instructor.school_id)
+            & (Membership.id == Instructor.member_id),
+        )
+        .join(User, User.id == Membership.user_id)
+        .filter(Instructor.school_id == m.school_id, Membership.active.is_(True))
+    )
+    if status != "all":
+        stmt = stmt.filter(Instructor.engagement_status == status)
+    if q.strip():
+        pat = f"%{q.strip()}%"
+        stmt = stmt.filter(
+            or_(
+                Instructor.display_name.ilike(pat),
+                User.name.ilike(pat),
+                User.email.ilike(pat),
+            )
+        )
+    if category != "all":
+        stmt = stmt.filter(cast(Instructor.vehicle_categories, String).ilike(f"%{category}%"))
+
+    p_col, s_col = resolve_sort(
+        sort_by,
+        sort_dir,
+        {"name": User.name, "status": Instructor.engagement_status},
+        "name",
+        Instructor.member_id,
+    )
+    rows, meta = paginate_rows(db, stmt.order_by(p_col, s_col), page=page, page_size=page_size)
+    return {
+        "items": [
+            {
+                "id": str(inst.member_id),
+                "name": inst.display_name or u.name,
+                "phone": inst.phone or u.phone,
+                "email": u.email,
+                "engagement_status": inst.engagement_status,
+                "vehicle_categories": inst.vehicle_categories or [],
+                "working_days": inst.working_days or [],
+                "licence_review_status": inst.licence_review_status,
+            }
+            for inst, _, u in rows
+        ],
+        **meta,
+    }
 
 
 class InstructorProfileUpdate(BaseModel):

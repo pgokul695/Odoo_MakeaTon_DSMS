@@ -484,6 +484,8 @@ def list_vehicles_paged(
     )
     restr_map = {vid: cnt for vid, cnt in restr_rows}
 
+    import math
+    total_pages = max(1, math.ceil(total / page_size)) if total > 0 else 1
     return {
         "items": [
             _serialize_vehicle(v, cust_map.get(v.id, []), restr_map.get(v.id, 0))
@@ -492,6 +494,9 @@ def list_vehicles_paged(
         "total": total,
         "page": page,
         "page_size": page_size,
+        "total_pages": total_pages,
+        "has_next": page < total_pages,
+        "has_previous": page > 1,
         "group_counts": group_counts,
     }
 

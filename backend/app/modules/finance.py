@@ -4,13 +4,14 @@ import json
 from typing import Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Query, Request
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import asc, desc, func, or_, select
 from sqlalchemy.exc import IntegrityError
 
 from app.core.capabilities import effective_permissions
+from app.core.pagination import paginate_scalars, resolve_sort
 from app.core.permissions import Actor, Member, member, roles
 from app.core.security import audit, lock, require
 from app.db.models import (
@@ -714,11 +715,13 @@ def list_invoices_paged(
     school_id: UUID,
     db: DB,
     m: Member,
-    q: str = "",
-    payment_status: str = "",
+    q: str = Query("", max_length=120),
+    payment_status: str = Query(""),
     learner_id: UUID | None = None,
-    page: int = 1,
-    page_size: int = 25,
+    sort_by: Literal["created", "due_date", "total", "invoice_number"] = Query("created"),
+    sort_dir: Literal["asc", "desc"] = Query("desc"),
+    page: int = Query(1, ge=1),
+    page_size: int = Query(25, ge=1, le=100),
 ):
     require(m.school_id == school_id, 403, "Access denied")
     r = roles(db, m)
@@ -736,7 +739,7 @@ def list_invoices_paged(
             ).all()
         )
         if not linked:
-            return {"items": [], "total": 0, "page": page, "page_size": page_size}
+            return {"items": [], "total": 0, "page": page, "page_size": page_size, "total_pages": 1, "has_next": False, "has_previous": False}
         stmt = stmt.filter(Invoice.learner_id.in_(linked))
     else:
         require(False, 403, "Access denied")
@@ -747,12 +750,47 @@ def list_invoices_paged(
     if q.strip():
         stmt = stmt.filter(Invoice.invoice_number.ilike(f"%{q.strip()}%"))
 
-    rows = db.scalars(stmt.order_by(Invoice.created.desc())).all()
-    if payment_status:
-        rows = [inv for inv in rows if _derive_payment_status(inv) == payment_status]
+    today = date.today()
+    ps_filter = payment_status.strip().lower()
+    if ps_filter and ps_filter != "all":
+        if ps_filter == "void":
+            stmt = stmt.filter(Invoice.document_status == "VOID")
+        elif ps_filter == "paid":
+            stmt = stmt.filter(Invoice.document_status != "VOID", Invoice.paid_paise >= Invoice.total_paise)
+        elif ps_filter == "overdue":
+            stmt = stmt.filter(
+                Invoice.document_status != "VOID",
+                Invoice.paid_paise < Invoice.total_paise,
+                Invoice.due_date.is_not(None),
+                Invoice.due_date < today,
+            )
+        elif ps_filter == "partially_paid":
+            stmt = stmt.filter(
+                Invoice.document_status != "VOID",
+                Invoice.paid_paise > 0,
+                Invoice.paid_paise < Invoice.total_paise,
+                or_(Invoice.due_date.is_(None), Invoice.due_date >= today),
+            )
+        elif ps_filter == "unpaid":
+            stmt = stmt.filter(
+                Invoice.document_status != "VOID",
+                Invoice.paid_paise == 0,
+                or_(Invoice.due_date.is_(None), Invoice.due_date >= today),
+            )
 
-    total = len(rows)
-    page_rows = rows[(page - 1) * page_size : page * page_size]
+    p_col, s_col = resolve_sort(
+        sort_by,
+        sort_dir,
+        {
+            "created": Invoice.created,
+            "due_date": Invoice.due_date,
+            "total": Invoice.total_paise,
+            "invoice_number": Invoice.invoice_number,
+        },
+        "created",
+        Invoice.id,
+    )
+    page_rows, meta = paginate_scalars(db, stmt.order_by(p_col, s_col), page=page, page_size=page_size)
     l_ids = list({inv.learner_id for inv in page_rows})
     l_names = (
         {
@@ -768,9 +806,72 @@ def list_invoices_paged(
     )
     return {
         "items": [_serialize_invoice(inv, l_names.get(inv.learner_id)) for inv in page_rows],
-        "total": total,
-        "page": page,
-        "page_size": page_size,
+        **meta,
+    }
+
+
+@router.get("/schools/{school_id}/payments/paged")
+def list_payments_paged(
+    school_id: UUID,
+    db: DB,
+    m: Member,
+    q: str = Query("", max_length=120),
+    method: str = Query("all"),
+    sort_by: Literal["received_at", "amount", "method"] = Query("received_at"),
+    sort_dir: Literal["asc", "desc"] = Query("desc"),
+    page: int = Query(1, ge=1),
+    page_size: int = Query(25, ge=1, le=100),
+):
+    require(m.school_id == school_id, 403, "Access denied")
+    r = roles(db, m)
+    stmt = select(Payment).filter_by(school_id=school_id)
+    if r & {"owner", "admin", "office", "instructor"}:
+        pass
+    elif "student" in r:
+        stmt = stmt.filter(Payment.learner_id == m.id)
+    elif "parent" in r:
+        linked = list(
+            db.scalars(
+                select(Guardian.learner_id).filter_by(
+                    school_id=school_id, parent_id=m.id, active=True
+                )
+            ).all()
+        )
+        if not linked:
+            return {"items": [], "total": 0, "page": page, "page_size": page_size, "total_pages": 1, "has_next": False, "has_previous": False}
+        stmt = stmt.filter(Payment.learner_id.in_(linked))
+    else:
+        require(False, 403, "Access denied")
+
+    if method != "all":
+        stmt = stmt.filter(Payment.method == method)
+    if q.strip():
+        pat = f"%{q.strip()}%"
+        stmt = stmt.filter(or_(Payment.receipt_number.ilike(pat), Payment.external_reference.ilike(pat)))
+
+    p_col, s_col = resolve_sort(
+        sort_by,
+        sort_dir,
+        {"received_at": Payment.received_at, "amount": Payment.amount_paise, "method": Payment.method},
+        "received_at",
+        Payment.id,
+    )
+    rows, meta = paginate_scalars(db, stmt.order_by(p_col, s_col), page=page, page_size=page_size)
+    return {
+        "items": [
+            {
+                "id": str(p.id),
+                "receipt_number": p.receipt_number,
+                "learner_id": str(p.learner_id),
+                "invoice_id": str(p.invoice_id) if p.invoice_id else None,
+                "amount_paise": p.amount_paise,
+                "method": p.method,
+                "source": p.source,
+                "received_at": p.received_at.isoformat(),
+            }
+            for p in rows
+        ],
+        **meta,
     }
 
 

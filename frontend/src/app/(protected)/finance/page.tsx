@@ -1,9 +1,12 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
-import { CreditCard, IndianRupee, Receipt, Search } from "lucide-react";
+import { CreditCard, IndianRupee, Receipt } from "lucide-react";
 import { useWorkspace } from "../../../components/WorkspaceContext";
+import { DataTable, type DataColumn } from "../../../components/ui/DataTable";
 import { Drawer } from "../../../components/ui/Drawer";
+import { StatusBadge } from "../../../components/ui/StatusBadge";
 import { api } from "../../../lib/api";
+import { useServerTable } from "../../../lib/useServerTable";
 
 type InvoiceItem = {
   id: string;
@@ -63,12 +66,26 @@ export default function FinancePage() {
   const isInstructor = roles.has("instructor") && !isStaff;
 
   const [tab, setTab] = useState<"invoices" | "payments" | "cash" | "compensation" | "costs" | "reports">("invoices");
-  const [q, setQ] = useState("");
-  const [statusFilter, setStatusFilter] = useState("");
-  const [invoices, setInvoices] = useState<InvoiceItem[]>([]);
-  const [payments, setPayments] = useState<PaymentItem[]>([]);
   const [custody, setCustody] = useState<CustodySummary | null>(null);
   const [report, setReport] = useState<Record<string, unknown> | null>(null);
+
+  const invTable = useServerTable<InvoiceItem>({
+    schoolId: school?.id,
+    endpoint: school ? `/schools/${school.id}/invoices/paged` : "",
+    defaultSortBy: "issue_date",
+    defaultSortDir: "desc",
+    defaultPageSize: 25,
+    initialFilters: { payment_status: "" },
+  });
+
+  const pmtTable = useServerTable<PaymentItem>({
+    schoolId: school?.id,
+    endpoint: school ? `/schools/${school.id}/payments/paged` : "",
+    defaultSortBy: "received_at",
+    defaultSortDir: "desc",
+    defaultPageSize: 25,
+    initialFilters: { method: "" },
+  });
   const [vehicleCosts, setVehicleCosts] = useState<Array<{
     vehicle_id: string;
     fleet_code: string;
@@ -99,14 +116,6 @@ export default function FinancePage() {
     if (!school) return;
     setError("");
     try {
-      const qs = new URLSearchParams({ q, payment_status: statusFilter, page_size: "50" });
-      const [invRes, pmtRes] = await Promise.all([
-        api<{ items: InvoiceItem[] }>(`/schools/${school.id}/invoices/paged?${qs.toString()}`),
-        api<{ items: PaymentItem[] }>(`/schools/${school.id}/payments`),
-      ]);
-      setInvoices(invRes.items);
-      setPayments(pmtRes.items);
-
       if (perms.has("finance.collect")) {
         const cust = await api<CustodySummary>(`/schools/${school.id}/cash-custody`);
         setCustody(cust);
@@ -127,7 +136,7 @@ export default function FinancePage() {
     } catch (e) {
       setError((e as Error).message);
     }
-  }, [school, q, statusFilter, isStaff, isInstructor]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [school, isStaff, isInstructor]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     const t = setTimeout(() => {
@@ -279,10 +288,10 @@ export default function FinancePage() {
 
       <div className="flex flex-wrap gap-2 border-b border-[var(--border)] pb-2">
         <button type="button" className={tab === "invoices" ? "btn-primary text-xs" : "btn-secondary text-xs"} onClick={() => setTab("invoices")}>
-          Invoices ({invoices.length})
+          Invoices ({invTable.total})
         </button>
         <button type="button" className={tab === "payments" ? "btn-primary text-xs" : "btn-secondary text-xs"} onClick={() => setTab("payments")}>
-          Payments ({payments.length})
+          Payments ({pmtTable.total})
         </button>
         {perms.has("finance.collect") && (
           <button type="button" className={tab === "cash" ? "btn-primary text-xs" : "btn-secondary text-xs"} onClick={() => setTab("cash")}>
@@ -302,89 +311,151 @@ export default function FinancePage() {
       </div>
 
       {tab === "invoices" && (
-        <div className="grid gap-3">
-          <div className="flex flex-wrap gap-2">
-            <div className="relative flex-1 min-w-[200px]">
-              <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted pointer-events-none" />
-              <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search invoice number..." style={{ paddingLeft: "2.25rem" }} />
-            </div>
-            <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="w-auto">
+        <DataTable<InvoiceItem>
+          rows={invTable.rows}
+          rowKey={(inv) => inv.id}
+          columns={[
+            {
+              key: "invoice_number",
+              header: "Invoice",
+              sortKey: "invoice_number",
+              cell: (inv) => <span className="font-medium">{inv.invoice_number}</span>,
+            },
+            {
+              key: "learner",
+              header: "Learner",
+              cell: (inv) => inv.learner_name || inv.learner_id,
+            },
+            {
+              key: "issue_date",
+              header: "Issued",
+              sortKey: "issue_date",
+              cell: (inv) => <span className="text-xs text-muted">{inv.issue_date}</span>,
+            },
+            {
+              key: "total",
+              header: "Total",
+              sortKey: "total",
+              cell: (inv) => fmtInr(inv.total_paise),
+            },
+            {
+              key: "outstanding",
+              header: "Outstanding",
+              cell: (inv) => <span className="font-semibold">{fmtInr(inv.outstanding_paise)}</span>,
+            },
+            {
+              key: "status",
+              header: "Status",
+              cell: (inv) => <StatusBadge status={inv.payment_status} />,
+            },
+          ] satisfies DataColumn<InvoiceItem>[]}
+          total={invTable.total}
+          page={invTable.page}
+          pageSize={invTable.pageSize}
+          loading={invTable.loading}
+          error={invTable.error}
+          search={invTable.searchInput}
+          onSearchChange={invTable.setSearchInput}
+          searchPlaceholder="Search invoice number..."
+          sortBy={invTable.sortBy}
+          sortDir={invTable.sortDir}
+          onSort={invTable.toggleSort}
+          onPageChange={invTable.setPage}
+          onPageSizeChange={invTable.setPageSize}
+          onRefresh={() => {
+            invTable.refresh();
+            void load();
+          }}
+          onRowClick={(inv) => void openInvoice(inv.id)}
+          emptyTitle="No invoices found."
+          filters={
+            <select
+              value={invTable.filters.payment_status || ""}
+              onChange={(e) => invTable.setFilter("payment_status", e.target.value)}
+              className="w-auto"
+              aria-label="Filter by invoice status"
+            >
               <option value="">All statuses</option>
               <option value="unpaid">Unpaid</option>
               <option value="partially_paid">Partially paid</option>
               <option value="paid">Paid</option>
               <option value="overdue">Overdue</option>
             </select>
-          </div>
-          <div className="panel p-0 overflow-x-auto">
-            <table className="w-full text-sm border-collapse">
-              <thead>
-                <tr className="border-b border-[var(--border)] text-left text-xs uppercase text-muted">
-                  <th className="p-3">Invoice</th>
-                  <th className="p-3">Learner</th>
-                  <th className="p-3">Total</th>
-                  <th className="p-3">Outstanding</th>
-                  <th className="p-3">Status</th>
-                </tr>
-              </thead>
-              <tbody>
-                {invoices.map((inv) => (
-                  <tr
-                    key={inv.id}
-                    className="border-b border-[var(--border)] last:border-0 hover:bg-[var(--surface-hover)] cursor-pointer"
-                    onClick={() => void openInvoice(inv.id)}
-                  >
-                    <td className="p-3 font-medium">{inv.invoice_number}</td>
-                    <td className="p-3">{inv.learner_name || inv.learner_id}</td>
-                    <td className="p-3">{fmtInr(inv.total_paise)}</td>
-                    <td className="p-3 font-semibold">{fmtInr(inv.outstanding_paise)}</td>
-                    <td className="p-3">
-                      <span className={`badge ${inv.payment_status === "paid" ? "badge-success" : "badge-warning"}`}>
-                        {inv.payment_status.replaceAll("_", " ")}
-                      </span>
-                    </td>
-                  </tr>
-                ))}
-                {invoices.length === 0 && (
-                  <tr>
-                    <td colSpan={5} className="p-6 text-center text-muted">No invoices found.</td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
+          }
+        />
       )}
 
       {tab === "payments" && (
-        <div className="panel p-0 overflow-x-auto">
-          <table className="w-full text-sm border-collapse">
-            <thead>
-              <tr className="border-b border-[var(--border)] text-left text-xs uppercase text-muted">
-                <th className="p-3">Receipt</th>
-                <th className="p-3">Amount</th>
-                <th className="p-3">Method</th>
-                <th className="p-3">Status</th>
-                <th className="p-3">Document</th>
-              </tr>
-            </thead>
-            <tbody>
-              {payments.map((p) => (
-                <tr key={p.id} className="border-b border-[var(--border)] last:border-0">
-                  <td className="p-3 font-medium">{p.receipt_number}</td>
-                  <td className="p-3">{fmtInr(p.amount_paise)}</td>
-                  <td className="p-3">{p.method.replaceAll("_", " ")}</td>
-                  <td className="p-3"><span className="badge">{p.confirmation_status}</span></td>
-                  <td className="p-3">
-                    <a href={`/api/v1/schools/${school.id}/payments/${p.id}/receipt`} target="_blank" rel="noreferrer" className="text-xs inline-flex items-center gap-1">
-                      <Receipt size={13} /> Receipt
-                    </a>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <DataTable<PaymentItem>
+          rows={pmtTable.rows}
+          rowKey={(p) => p.id}
+          columns={[
+            {
+              key: "receipt",
+              header: "Receipt",
+              cell: (p) => <span className="font-medium">{p.receipt_number}</span>,
+            },
+            {
+              key: "amount",
+              header: "Amount",
+              sortKey: "amount",
+              cell: (p) => fmtInr(p.amount_paise),
+            },
+            {
+              key: "method",
+              header: "Method",
+              sortKey: "method",
+              cell: (p) => p.method.replaceAll("_", " "),
+            },
+            {
+              key: "received_at",
+              header: "Received",
+              sortKey: "received_at",
+              cell: (p) => <span className="text-xs text-muted">{new Date(p.received_at).toLocaleDateString()}</span>,
+            },
+            {
+              key: "document",
+              header: "Document",
+              cell: (p) => (
+                <a href={`/api/v1/schools/${school.id}/payments/${p.id}/receipt`} target="_blank" rel="noreferrer" className="text-xs inline-flex items-center gap-1">
+                  <Receipt size={13} /> Receipt
+                </a>
+              ),
+            },
+          ] satisfies DataColumn<PaymentItem>[]}
+          total={pmtTable.total}
+          page={pmtTable.page}
+          pageSize={pmtTable.pageSize}
+          loading={pmtTable.loading}
+          error={pmtTable.error}
+          search={pmtTable.searchInput}
+          onSearchChange={pmtTable.setSearchInput}
+          searchPlaceholder="Search receipt number or reference..."
+          sortBy={pmtTable.sortBy}
+          sortDir={pmtTable.sortDir}
+          onSort={pmtTable.toggleSort}
+          onPageChange={pmtTable.setPage}
+          onPageSizeChange={pmtTable.setPageSize}
+          onRefresh={() => {
+            pmtTable.refresh();
+            void load();
+          }}
+          emptyTitle="No payments recorded."
+          filters={
+            <select
+              value={pmtTable.filters.method || ""}
+              onChange={(e) => pmtTable.setFilter("method", e.target.value)}
+              className="w-auto"
+              aria-label="Filter by payment method"
+            >
+              <option value="">All methods</option>
+              <option value="cash">Cash</option>
+              <option value="upi">UPI</option>
+              <option value="razorpay">Razorpay</option>
+              <option value="bank_transfer">Bank transfer</option>
+            </select>
+          }
+        />
       )}
 
       {tab === "cash" && custody && (

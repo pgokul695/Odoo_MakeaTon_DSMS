@@ -8,6 +8,7 @@ from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session
 
 from app.core.capabilities import enabled_school_extensions
+from app.core.pagination import paginate_scalars
 from app.core.permissions import Actor, membership, roles
 from app.core.security import now, require
 from app.db.models import (
@@ -133,6 +134,55 @@ def list_notifications(
             }
             for n in rows
         ],
+    }
+
+
+@router.get("/notifications/paged")
+def list_notifications_paged(
+    db: DB,
+    actor: Actor,
+    school_id: UUID | None = Query(None),
+    q: str = Query("", max_length=120),
+    unread_only: bool = Query(False),
+    page: int = Query(1, ge=1),
+    page_size: int = Query(25, ge=1, le=100),
+):
+    if school_id is not None:
+        membership(school_id, actor, db)
+    stmt = select(Notification).filter(Notification.user_id == actor.id)
+    if school_id is not None:
+        stmt = stmt.filter(
+            or_(Notification.school_id == school_id, Notification.school_id.is_(None))
+        )
+    if unread_only:
+        stmt = stmt.filter(Notification.read_at.is_(None))
+    if q.strip():
+        pat = f"%{q.strip()}%"
+        stmt = stmt.filter(or_(Notification.title.ilike(pat), Notification.body.ilike(pat)))
+    rows, meta = paginate_scalars(
+        db,
+        stmt.order_by(Notification.created.desc(), Notification.id.desc()),
+        page=page,
+        page_size=page_size,
+    )
+    return {
+        "unread_count": unread_notification_count(db, actor.id, school_id),
+        "items": [
+            {
+                "id": str(n.id),
+                "school_id": str(n.school_id) if n.school_id else None,
+                "kind": n.kind,
+                "title": n.title,
+                "body": n.body,
+                "route": n.route,
+                "entity_type": n.entity_type,
+                "entity_id": str(n.entity_id) if n.entity_id else None,
+                "read_at": n.read_at,
+                "created": n.created,
+            }
+            for n in rows
+        ],
+        **meta,
     }
 
 

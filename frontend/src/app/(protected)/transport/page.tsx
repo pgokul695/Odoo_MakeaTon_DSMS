@@ -2,7 +2,10 @@
 import { useCallback, useEffect, useState } from "react";
 import { AlertTriangle, ExternalLink, RefreshCw } from "lucide-react";
 import { useWorkspace } from "../../../components/WorkspaceContext";
+import { DataTable, type DataColumn } from "../../../components/ui/DataTable";
+import { StatusBadge } from "../../../components/ui/StatusBadge";
 import { api } from "../../../lib/api";
+import { useServerTable } from "../../../lib/useServerTable";
 
 type TransportRecord = {
   id: string;
@@ -36,7 +39,6 @@ export default function TransportPage() {
   const { workspace } = useWorkspace();
   const school = workspace?.active_school;
   const [health, setHealth] = useState<HealthStatus | null>(null);
-  const [records, setRecords] = useState<TransportRecord[] | null>(null);
   const [tab, setTab] = useState<"vahan" | "sarathi" | "echallan">("vahan");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -44,35 +46,33 @@ export default function TransportPage() {
 
   const allowed = school?.permissions.includes("transport.read");
 
+  const table = useServerTable<TransportRecord>({
+    schoolId: allowed ? school?.id : undefined,
+    endpoint: school && allowed ? `/schools/${school.id}/transport/records/paged` : "",
+    defaultSortBy: "last_synced_at",
+    defaultSortDir: "desc",
+    defaultPageSize: 25,
+    initialFilters: { record_type: "", review_status: "" },
+  });
+
   const loadRecords = useCallback(async () => {
     if (!school || !allowed) return;
     try {
-      const [h, r] = await Promise.all([
-        api<HealthStatus>(`/schools/${school.id}/transport/health`),
-        api<{ items: TransportRecord[] }>(
-          `/schools/${school.id}/transport/records`,
-        ),
-      ]);
+      const h = await api<HealthStatus>(`/schools/${school.id}/transport/health`);
       setHealth(h);
-      setRecords(r.items);
+      table.refresh();
     } catch (e) {
       setError((e as Error).message);
     }
-  }, [school, allowed]);
+  }, [school, allowed]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!school || !allowed) return;
     let alive = true;
-    Promise.all([
-      api<HealthStatus>(`/schools/${school.id}/transport/health`),
-      api<{ items: TransportRecord[] }>(
-        `/schools/${school.id}/transport/records`,
-      ),
-    ])
-      .then(([h, r]) => {
+    api<HealthStatus>(`/schools/${school.id}/transport/health`)
+      .then((h) => {
         if (!alive) return;
         setHealth(h);
-        setRecords(r.items);
       })
       .catch((e) => alive && setError((e as Error).message));
     return () => {
@@ -298,58 +298,113 @@ export default function TransportPage() {
         </form>
       )}
 
-      <section className="panel grid gap-3">
-        <h2>Imported & reconciled records</h2>
-        {records === null ? (
-          <p className="text-sm text-muted">Loading records…</p>
-        ) : records.length === 0 ? (
-          <p className="text-sm text-muted">
-            No transport records imported yet. Run a lookup above.
-          </p>
-        ) : (
-          records.map((rec) => (
-            <div key={rec.id} className="row first:border-t-0 first:mt-0">
-              <div className="flex-1 min-w-52">
-                <div className="flex flex-wrap items-center gap-2">
-                  <strong>{rec.external_key}</strong>
-                  <span className="badge off">
-                    {rec.record_type.replaceAll("_", " ")}
-                  </span>
-                  {rec.synthetic && <span className="badge off">Synthetic</span>}
+      <section className="grid gap-3">
+        <h2 className="text-base font-semibold">Imported & reconciled records</h2>
+        <DataTable<TransportRecord>
+          rows={table.rows}
+          rowKey={(rec) => rec.id}
+          columns={[
+            {
+              key: "external_key",
+              header: "Key / Type",
+              sortKey: "external_key",
+              cell: (rec) => (
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-medium">{rec.external_key}</span>
+                    <span className="badge off">{rec.record_type.replaceAll("_", " ")}</span>
+                    {rec.synthetic && <span className="badge off">Synthetic</span>}
+                  </div>
+                  <div className="text-xs text-muted mt-0.5">
+                    Source: {rec.source_type}
+                  </div>
                 </div>
-                <p className="text-xs text-muted mt-1">
-                  Source: {rec.source_type} · Synced{" "}
-                  {new Date(rec.last_synced_at).toLocaleString("en-IN", {
-                    timeZone: school.timezone,
-                  })}
-                </p>
-              </div>
-              <span className="badge">
-                {rec.review_status.replaceAll("_", " ")}
-              </span>
-              {rec.review_status === "PENDING_REVIEW" && (
-                <div className="flex gap-2">
-                  <button
-                    type="button"
-                    disabled={busy}
-                    className="action text-xs"
-                    onClick={() => reviewRecord(rec.id, "ACCEPTED")}
-                  >
-                    Accept
-                  </button>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    className="action text-xs text-[var(--error)]"
-                    onClick={() => reviewRecord(rec.id, "REJECTED")}
-                  >
-                    Reject
-                  </button>
-                </div>
-              )}
-            </div>
-          ))
-        )}
+              ),
+            },
+            {
+              key: "review_status",
+              header: "Review status",
+              sortKey: "review_status",
+              cell: (rec) => <StatusBadge status={rec.review_status} />,
+            },
+            {
+              key: "last_synced_at",
+              header: "Synced",
+              sortKey: "last_synced_at",
+              cell: (rec) => (
+                <span className="text-xs text-muted">
+                  {new Date(rec.last_synced_at).toLocaleString("en-IN", { timeZone: school.timezone })}
+                </span>
+              ),
+            },
+            {
+              key: "actions",
+              header: "Actions",
+              cell: (rec) =>
+                rec.review_status === "PENDING_REVIEW" ? (
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      disabled={busy}
+                      className="btn-secondary text-xs"
+                      onClick={() => reviewRecord(rec.id, "ACCEPTED")}
+                    >
+                      Accept
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      className="btn-secondary text-xs text-[var(--error)]"
+                      onClick={() => reviewRecord(rec.id, "REJECTED")}
+                    >
+                      Reject
+                    </button>
+                  </div>
+                ) : null,
+            },
+          ] satisfies DataColumn<TransportRecord>[]}
+          total={table.total}
+          page={table.page}
+          pageSize={table.pageSize}
+          loading={table.loading}
+          error={table.error}
+          search={table.searchInput}
+          onSearchChange={table.setSearchInput}
+          searchPlaceholder="Search registration, DL, or challan key..."
+          sortBy={table.sortBy}
+          sortDir={table.sortDir}
+          onSort={table.toggleSort}
+          onPageChange={table.setPage}
+          onPageSizeChange={table.setPageSize}
+          onRefresh={table.refresh}
+          emptyTitle="No transport records imported yet. Run a lookup above."
+          filters={
+            <>
+              <select
+                value={table.filters.record_type || ""}
+                onChange={(e) => table.setFilter("record_type", e.target.value)}
+                className="w-auto"
+                aria-label="Filter by record type"
+              >
+                <option value="">All types</option>
+                <option value="vahan_vehicle">VAHAN vehicle</option>
+                <option value="sarathi_licence">SARATHI licence</option>
+                <option value="echallan">eChallan</option>
+              </select>
+              <select
+                value={table.filters.review_status || ""}
+                onChange={(e) => table.setFilter("review_status", e.target.value)}
+                className="w-auto"
+                aria-label="Filter by review status"
+              >
+                <option value="">All statuses</option>
+                <option value="PENDING_REVIEW">Pending review</option>
+                <option value="ACCEPTED">Accepted</option>
+                <option value="REJECTED">Rejected</option>
+              </select>
+            </>
+          }
+        />
       </section>
     </div>
   );

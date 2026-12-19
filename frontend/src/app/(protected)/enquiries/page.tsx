@@ -3,8 +3,11 @@ import { useCallback, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { AlertTriangle, Check, Plus } from "lucide-react";
 import { useWorkspace } from "../../../components/WorkspaceContext";
+import { DataTable } from "../../../components/ui/DataTable";
 import { Drawer } from "../../../components/ui/Drawer";
+import { StatusBadge } from "../../../components/ui/StatusBadge";
 import { LearnerSummary, api } from "../../../lib/api";
+import { useServerTable } from "../../../lib/useServerTable";
 
 type EnquiryRow = {
   id: string;
@@ -53,14 +56,16 @@ export default function EnquiriesPage() {
   const searchParams = useSearchParams();
   const { workspace } = useWorkspace();
   const school = workspace?.active_school;
-
-  const [items, setItems] = useState<EnquiryRow[] | null>(null);
-  const [total, setTotal] = useState(0);
-  const [q, setQ] = useState("");
-  const [statusFilter, setStatusFilter] = useState("");
-  const [overdueOnly, setOverdueOnly] = useState(
-    searchParams.get("overdue") === "1",
-  );
+  const table = useServerTable<EnquiryRow>({
+    endpoint: school ? `/schools/${school.id}/enquiries` : null,
+    schoolId: school?.id,
+    defaultSortBy: "updated",
+    defaultSortDir: "desc",
+    initialFilters: {
+      status: "all",
+      overdue_only: searchParams.get("overdue") === "1" ? "true" : "all",
+    },
+  });
   const [creating, setCreating] = useState(false);
   const [dupes, setDupes] = useState<DuplicateHint | null>(null);
   const [detail, setDetail] = useState<EnquiryDetail | null>(null);
@@ -74,21 +79,8 @@ export default function EnquiriesPage() {
   const selectedParam = searchParams.get("selected");
 
   const loadList = useCallback(async () => {
-    if (!school) return;
-    const params = new URLSearchParams();
-    if (q.trim()) params.set("q", q.trim());
-    if (statusFilter) params.set("status", statusFilter);
-    if (overdueOnly) params.set("overdue_only", "true");
-    try {
-      const res = await api<{ items: EnquiryRow[]; total: number }>(
-        `/schools/${school.id}/enquiries?${params.toString()}`,
-      );
-      setItems(res.items);
-      setTotal(res.total);
-    } catch (e) {
-      setError((e as Error).message);
-    }
-  }, [school, q, statusFilter, overdueOnly]);
+    table.refresh();
+  }, [table]);
 
   const openDetail = useCallback(
     async (id: string) => {
@@ -110,14 +102,14 @@ export default function EnquiriesPage() {
     if (!school) return;
     let alive = true;
     Promise.all([
-      api<{ items: CourseOpt[] }>(`/schools/${school.id}/courses`),
-      api<LearnerSummary[]>(`/schools/${school.id}/learners`),
+      api<{ items: CourseOpt[] }>(`/schools/${school.id}/courses/paged?page=1&page_size=50`),
+      api<{ items: LearnerSummary[] }>(`/schools/${school.id}/learners/paged?page=1&page_size=50`),
     ])
       .then(([cRes, lRes]) => {
         if (!alive) return;
         setCourses(cRes.items);
-        setLearners(lRes);
-        if (lRes[0]) setConvertLearnerId(lRes[0].id);
+        setLearners(lRes.items);
+        if (lRes.items[0]) setConvertLearnerId(lRes.items[0].id);
         if (cRes.items[0]) setConvertCourseId(cRes.items[0].id);
       })
       .catch(() => {});
@@ -125,27 +117,6 @@ export default function EnquiriesPage() {
       alive = false;
     };
   }, [school]);
-
-  useEffect(() => {
-    if (!school) return;
-    let alive = true;
-    const params = new URLSearchParams();
-    if (q.trim()) params.set("q", q.trim());
-    if (statusFilter) params.set("status", statusFilter);
-    if (overdueOnly) params.set("overdue_only", "true");
-    api<{ items: EnquiryRow[]; total: number }>(
-      `/schools/${school.id}/enquiries?${params.toString()}`,
-    )
-      .then((res) => {
-        if (!alive) return;
-        setItems(res.items);
-        setTotal(res.total);
-      })
-      .catch((e) => alive && setError((e as Error).message));
-    return () => {
-      alive = false;
-    };
-  }, [school, q, statusFilter, overdueOnly]);
 
   useEffect(() => {
     if (selectedParam && school) {
@@ -308,82 +279,103 @@ export default function EnquiriesPage() {
     <div className="grid gap-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1>Enquiries ({total})</h1>
+          <h1>Enquiries ({table.total})</h1>
           <p className="text-sm text-muted mt-1">
-            CRM pipeline, follow-ups, trial requests, and enrollment conversion.
+            Leads, follow-ups, trial requests, and conversions.
           </p>
         </div>
-        <button type="button" className="btn" onClick={() => setCreating(true)}>
+        <button type="button" className="btn-primary" onClick={() => setCreating(true)}>
           <Plus size={17} aria-hidden />
           New enquiry
         </button>
       </div>
 
-      <div className="flex flex-wrap items-center gap-3">
-        <input
-          type="search"
-          placeholder="Search name, phone, email, or code…"
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
-          className="flex-1 min-w-52"
-        />
-        <select
-          aria-label="Filter by status"
-          value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value)}
-        >
-          <option value="">All statuses</option>
-          {STATUSES.map((s) => (
-            <option key={s} value={s}>
-              {s.replaceAll("_", " ")}
-            </option>
-          ))}
-        </select>
-        <label className="flex items-center gap-2 text-sm font-medium cursor-pointer">
-          <input
-            type="checkbox"
-            checked={overdueOnly}
-            onChange={(e) => setOverdueOnly(e.target.checked)}
-            className="size-4 min-h-0 w-4 mt-0"
-          />
-          Overdue follow-ups
-        </label>
-      </div>
-
       {error && <p role="alert">{error}</p>}
 
-      <section className="panel">
-        {items === null ? (
-          <p className="text-sm text-muted">Loading enquiries…</p>
-        ) : items.length === 0 ? (
-          <p className="text-sm text-muted">No matching enquiries found.</p>
-        ) : (
-          items.map((item) => (
-            <div key={item.id} className="row first:border-t-0 first:mt-0">
-              <div className="flex-1 min-w-44">
-                <div className="flex items-center gap-2">
-                  <strong>{item.name}</strong>
-                  <span className="text-xs text-[var(--faint-foreground)]">
-                    {item.enquiry_code}
-                  </span>
-                </div>
-                <p className="text-sm text-muted">
-                  {item.phone || item.email || "No contact"} ·{" "}
-                  {item.source.replaceAll("_", " ")}
-                </p>
+      <DataTable
+        rows={table.rows}
+        rowKey={(r) => r.id}
+        total={table.total}
+        page={table.page}
+        pageSize={table.pageSize}
+        onPageChange={table.setPage}
+        onPageSizeChange={table.setPageSize}
+        search={table.searchInput}
+        onSearchChange={table.setSearchInput}
+        searchPlaceholder="Search name, phone, email, or code…"
+        loading={table.loading}
+        error={table.error}
+        onRetry={table.refresh}
+        onRefresh={table.refresh}
+        onRowClick={(r) => openDetail(r.id)}
+        filters={
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              aria-label="Filter by status"
+              value={table.filters.status ?? "all"}
+              onChange={(e) => table.setFilter("status", e.target.value)}
+              className="w-auto min-h-10 text-sm"
+            >
+              <option value="all">All statuses</option>
+              {STATUSES.map((s) => (
+                <option key={s} value={s}>
+                  {s.replaceAll("_", " ")}
+                </option>
+              ))}
+            </select>
+            <label className="inline-flex items-center gap-2 text-xs font-medium cursor-pointer">
+              <input
+                type="checkbox"
+                checked={table.filters.overdue_only === "true"}
+                onChange={(e) =>
+                  table.setFilter("overdue_only", e.target.checked ? "true" : "all")
+                }
+              />
+              Overdue follow-ups
+            </label>
+          </div>
+        }
+        columns={[
+          {
+            key: "name",
+            header: "Prospect",
+            hideable: false,
+            cell: (r) => (
+              <div>
+                <div className="font-medium">{r.name}</div>
+                <div className="text-xs text-muted">{r.enquiry_code}</div>
               </div>
-              <span className="badge">{item.status.replaceAll("_", " ")}</span>
-              <button
-                type="button"
-                className="action min-h-10 px-3"
-                onClick={() => openDetail(item.id)}
-              >
-                Manage
-              </button>
-            </div>
-          ))
-        )}
-      </section>
+            ),
+          },
+          {
+            key: "contact",
+            header: "Contact",
+            cell: (r) => r.phone || r.email || <span className="text-muted">None</span>,
+          },
+          {
+            key: "source",
+            header: "Source",
+            cell: (r) => r.source.replaceAll("_", " "),
+          },
+          {
+            key: "followup",
+            header: "Next follow-up",
+            cell: (r) =>
+              r.next_followup_at ? (
+                <span className="text-xs">
+                  {new Date(r.next_followup_at).toLocaleDateString()}
+                </span>
+              ) : (
+                <span className="text-muted">—</span>
+              ),
+          },
+          {
+            key: "status",
+            header: "Status",
+            cell: (r) => <StatusBadge status={r.status} />,
+          },
+        ]}
+      />
 
       <Drawer
         open={creating}

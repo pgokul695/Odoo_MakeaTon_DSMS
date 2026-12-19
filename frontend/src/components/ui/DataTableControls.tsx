@@ -133,7 +133,7 @@ export function PaginationBar({
               onChange={(e) => onPageSizeChange(Number(e.target.value))}
               className="min-h-8 py-1 px-2 text-xs rounded-lg"
             >
-              {[10, 20, 50, 100].map((n) => (
+              {[10, 25, 50, 100].map((n) => (
                 <option key={n} value={n}>
                   {n}
                 </option>

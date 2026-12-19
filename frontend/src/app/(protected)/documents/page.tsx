@@ -1,9 +1,12 @@
 "use client";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { FileSearch, Play, RefreshCw } from "lucide-react";
 import { useWorkspace } from "../../../components/WorkspaceContext";
+import { DataTable, type DataColumn } from "../../../components/ui/DataTable";
 import { Drawer } from "../../../components/ui/Drawer";
+import { StatusBadge } from "../../../components/ui/StatusBadge";
 import { api } from "../../../lib/api";
+import { useServerTable } from "../../../lib/useServerTable";
 
 type QueueItem = {
   id: string;
@@ -62,8 +65,6 @@ type ExtractionDetail = {
 export default function DocumentsPage() {
   const { workspace } = useWorkspace();
   const school = workspace?.active_school;
-  const [queue, setQueue] = useState<QueueItem[] | null>(null);
-  const [statusFilter, setStatusFilter] = useState("");
   const [detail, setDetail] = useState<ExtractionDetail | null>(null);
   const [editedValues, setEditedValues] = useState<Record<string, string>>({});
   const [selectedFields, setSelectedFields] = useState<Set<string>>(new Set());
@@ -73,18 +74,18 @@ export default function DocumentsPage() {
 
   const allowed = school?.permissions.includes("documents.review");
 
-  const loadQueue = useCallback(async () => {
-    if (!school || !allowed) return;
-    try {
-      const qs = statusFilter ? `?status=${encodeURIComponent(statusFilter)}` : "";
-      const res = await api<{ items: QueueItem[] }>(
-        `/schools/${school.id}/documents/queue${qs}`,
-      );
-      setQueue(res.items);
-    } catch (e) {
-      setError((e as Error).message);
-    }
-  }, [school, allowed, statusFilter]);
+  const table = useServerTable<QueueItem>({
+    schoolId: allowed ? school?.id : undefined,
+    endpoint: school && allowed ? `/schools/${school.id}/documents/paged` : "",
+    defaultSortBy: "created",
+    defaultSortDir: "desc",
+    defaultPageSize: 25,
+    initialFilters: { status: "" },
+  });
+
+  const loadQueue = async () => {
+    table.refresh();
+  };
 
   const openDetail = useCallback(
     async (docId: string) => {
@@ -111,18 +112,6 @@ export default function DocumentsPage() {
     },
     [school],
   );
-
-  useEffect(() => {
-    if (!school || !allowed) return;
-    let alive = true;
-    const qs = statusFilter ? `?status=${encodeURIComponent(statusFilter)}` : "";
-    api<{ items: QueueItem[] }>(`/schools/${school.id}/documents/queue${qs}`)
-      .then((res) => alive && setQueue(res.items))
-      .catch((e) => alive && setError((e as Error).message));
-    return () => {
-      alive = false;
-    };
-  }, [school, allowed, statusFilter]);
 
   if (!school) return null;
   if (!allowed) {
@@ -231,69 +220,102 @@ export default function DocumentsPage() {
             review for {school.name}.
           </p>
         </div>
-        <select
-          aria-label="Filter by review status"
-          value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value)}
-        >
-          <option value="">All documents</option>
-          <option value="PENDING">Pending review</option>
-          <option value="ACCEPTED">Accepted</option>
-          <option value="REPLACEMENT_REQUESTED">Replacement requested</option>
-          <option value="REJECTED">Rejected</option>
-        </select>
       </div>
 
       {error && <p role="alert">{error}</p>}
       {notice && <p className="notice">{notice}</p>}
 
-      <section className="panel">
-        {queue === null ? (
-          <p className="text-sm text-muted">Loading document queue…</p>
-        ) : queue.length === 0 ? (
-          <p className="text-sm text-muted">No documents in queue.</p>
-        ) : (
-          queue.map((item) => (
-            <div key={item.id} className="row first:border-t-0 first:mt-0">
-              <div className="flex-1 min-w-44">
+      <DataTable<QueueItem>
+        rows={table.rows}
+        rowKey={(item) => item.id}
+        columns={[
+          {
+            key: "filename",
+            header: "Document",
+            sortKey: "filename",
+            cell: (item) => (
+              <div>
                 <div className="flex items-center gap-2">
-                  <FileSearch size={16} className="text-primary shrink-0" />
-                  <strong>{item.original_filename}</strong>
-                  <span className="badge off">
-                    {item.category.replaceAll("_", " ")}
-                  </span>
+                  <FileSearch size={15} className="text-primary shrink-0" />
+                  <span className="font-medium">{item.original_filename}</span>
                 </div>
-                <p className="text-xs text-muted mt-1">
-                  Extraction:{" "}
+                <div className="text-xs text-muted mt-0.5">
+                  {item.category.replaceAll("_", " ")} ·{" "}
                   {item.job_status
                     ? `${item.job_status}${item.job_engine ? ` (${item.job_engine})` : ""}`
                     : "Not processed"}{" "}
                   · {item.field_count} fields
-                </p>
+                </div>
               </div>
-              <span className="badge">
-                {item.review_status.replaceAll("_", " ")}
-              </span>
-              <button
-                type="button"
-                disabled={busy}
-                className="action min-h-10 px-2"
-                onClick={() => runExtraction(item.id)}
-              >
-                <Play size={14} className="inline mr-1" />
-                {item.job_status ? "Reprocess" : "Extract"}
-              </button>
-              <button
-                type="button"
-                className="action min-h-10 px-2"
-                onClick={() => openDetail(item.id)}
-              >
-                Review
-              </button>
-            </div>
-          ))
-        )}
-      </section>
+            ),
+          },
+          {
+            key: "review_status",
+            header: "Review status",
+            sortKey: "review_status",
+            cell: (item) => <StatusBadge status={item.review_status} />,
+          },
+          {
+            key: "created",
+            header: "Uploaded",
+            sortKey: "created",
+            cell: (item) => <span className="text-xs text-muted">{new Date(item.created).toLocaleDateString()}</span>,
+          },
+          {
+            key: "actions",
+            header: "Actions",
+            cell: (item) => (
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={busy}
+                  className="btn-secondary text-xs"
+                  onClick={() => runExtraction(item.id)}
+                >
+                  <Play size={13} className="inline mr-1" />
+                  {item.job_status ? "Reprocess" : "Extract"}
+                </button>
+                <button
+                  type="button"
+                  className="btn-primary text-xs"
+                  onClick={() => openDetail(item.id)}
+                >
+                  Review
+                </button>
+              </div>
+            ),
+          },
+        ] satisfies DataColumn<QueueItem>[]}
+        total={table.total}
+        page={table.page}
+        pageSize={table.pageSize}
+        loading={table.loading}
+        error={table.error}
+        search={table.searchInput}
+        onSearchChange={table.setSearchInput}
+        searchPlaceholder="Search filename or category..."
+        sortBy={table.sortBy}
+        sortDir={table.sortDir}
+        onSort={table.toggleSort}
+        onPageChange={table.setPage}
+        onPageSizeChange={table.setPageSize}
+        onRefresh={table.refresh}
+        emptyTitle="No documents in queue."
+        filters={
+          <select
+            aria-label="Filter by review status"
+            value={table.filters.status || ""}
+            onChange={(e) => table.setFilter("status", e.target.value)}
+            className="w-auto"
+          >
+            <option value="">All documents</option>
+            <option value="PENDING">Pending review</option>
+            <option value="ACCEPTED">Accepted</option>
+            <option value="REPLACEMENT_REQUESTED">Replacement requested</option>
+            <option value="REJECTED">Rejected</option>
+          </select>
+        }
+      />
 
       <Drawer
         open={Boolean(detail)}

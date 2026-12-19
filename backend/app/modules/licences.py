@@ -4,12 +4,13 @@ from typing import Literal
 from uuid import UUID
 
 from dateutil.relativedelta import relativedelta
-from fastapi import APIRouter
+from fastapi import APIRouter, Query
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 
 from app.core.capabilities import effective_permissions
+from app.core.pagination import paginate_scalars, resolve_sort
 from app.core.permissions import Actor, Member, member, roles
 from app.core.security import audit, require
 from app.db.models import (
@@ -228,6 +229,82 @@ def list_licence_journeys(
     if expiring_only:
         items = [i for i in items if i["ll_expiring_soon"] or i["ll_expired"]]
     return {"items": items}
+
+
+@router.get("/licence-journeys/paged")
+def list_licence_journeys_paged(
+    db: DB,
+    m: Member,
+    q: str = Query("", max_length=120),
+    stage: str = Query("all"),
+    expiring_only: bool = Query(False),
+    sort_by: Literal["updated", "ll_expiry", "stage"] = Query("updated"),
+    sort_dir: Literal["asc", "desc"] = Query("desc"),
+    page: int = Query(1, ge=1),
+    page_size: int = Query(25, ge=1, le=100),
+):
+    r = roles(db, m)
+    stmt = select(LicenceJourney).filter_by(school_id=m.school_id)
+    if r & {"owner", "admin", "office", "instructor"}:
+        pass
+    elif "student" in r:
+        stmt = stmt.filter(LicenceJourney.learner_id == m.id)
+    elif "parent" in r:
+        linked = list(
+            db.scalars(
+                select(Guardian.learner_id).filter_by(
+                    school_id=m.school_id, parent_id=m.id, active=True
+                )
+            ).all()
+        )
+        stmt = stmt.filter(LicenceJourney.learner_id.in_(linked)) if linked else stmt.filter(False)
+    else:
+        require(False, 403, "Access denied")
+
+    if stage and stage != "all":
+        stmt = stmt.filter(LicenceJourney.stage == stage)
+    if expiring_only:
+        soon = date.today() + timedelta(days=30)
+        stmt = stmt.filter(LicenceJourney.ll_expiry_date.is_not(None), LicenceJourney.ll_expiry_date <= soon)
+    if q.strip():
+        pat = f"%{q.strip()}%"
+        stmt = stmt.filter(
+            or_(
+                LicenceJourney.ll_number.ilike(pat),
+                LicenceJourney.application_number.ilike(pat),
+                LicenceJourney.stage.ilike(pat),
+            )
+        )
+
+    p_col, s_col = resolve_sort(
+        sort_by,
+        sort_dir,
+        {
+            "updated": LicenceJourney.updated,
+            "ll_expiry": LicenceJourney.ll_expiry_date,
+            "stage": LicenceJourney.stage,
+        },
+        "updated",
+        LicenceJourney.id,
+    )
+    rows, meta = paginate_scalars(db, stmt.order_by(p_col, s_col), page=page, page_size=page_size)
+    l_ids = list({j.learner_id for j in rows})
+    names = (
+        {
+            mem.id: u.name
+            for mem, u in db.execute(
+                select(Membership, User)
+                .join(User, User.id == Membership.user_id)
+                .filter(Membership.school_id == m.school_id, Membership.id.in_(l_ids))
+            ).all()
+        }
+        if l_ids
+        else {}
+    )
+    return {
+        "items": [_serialize_journey(j, names.get(j.learner_id)) for j in rows],
+        **meta,
+    }
 
 
 @router.post("/licence-journeys", status_code=201)

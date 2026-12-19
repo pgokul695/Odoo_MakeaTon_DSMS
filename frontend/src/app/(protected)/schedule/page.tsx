@@ -2,10 +2,12 @@
 import { useCallback, useEffect, useState } from "react";
 import { CalendarCheck, ChevronLeft, ChevronRight, Play, Plus, RefreshCw, Sparkles, XCircle } from "lucide-react";
 import { useWorkspace } from "../../../components/WorkspaceContext";
+import { DataTable } from "../../../components/ui/DataTable";
 import { Dialog } from "../../../components/ui/Dialog";
 import { Drawer } from "../../../components/ui/Drawer";
 import { StatusBadge } from "../../../components/ui/StatusBadge";
 import { api } from "../../../lib/api";
+import { useServerTable } from "../../../lib/useServerTable";
 
 type LessonItem = {
   id: string;
@@ -69,7 +71,15 @@ export default function SchedulePage() {
   const isStaff = roles.has("owner") || roles.has("admin") || roles.has("office");
   const isInstructor = roles.has("instructor") && !isStaff;
 
-  const [tab, setTab] = useState<"calendar" | "recovery" | "analytics">("calendar");
+  const [tab, setTab] = useState<"calendar" | "agenda" | "recovery" | "analytics">("calendar");
+  const agendaTable = useServerTable<LessonItem>({
+    endpoint: school ? `/schools/${school.id}/lessons/paged` : null,
+    schoolId: school?.id,
+    defaultSortBy: "planned_start_at",
+    defaultSortDir: "desc",
+    initialFilters: { status: "all", activity_type: "all" },
+    enabled: tab === "agenda",
+  });
   const [targetDate, setTargetDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [dateFilterMode, setDateFilterMode] = useState<"day" | "all">("all");
   const [lessons, setLessons] = useState<LessonItem[]>([]);
@@ -100,17 +110,17 @@ export default function SchedulePage() {
           api<{ items: RecoveryCase[] }>(`/schools/${school.id}/scheduling/recovery-cases`),
           api<{ items: ProposalItem[] }>(`/schools/${school.id}/scheduling/proposals`),
           api<Record<string, number>>(`/schools/${school.id}/scheduling/analytics`),
-          api<Array<{ id: string; name: string }>>(`/schools/${school.id}/learners`),
+          api<{ items: Array<{ id: string; name: string }> }>(`/schools/${school.id}/learners/paged?page=1&page_size=50`),
         ]);
         setRecoveryCases(rc.items);
         setProposals(pr.items);
         setAnalytics(an);
-        setLearners(lr);
-        if (lr.length > 0 && !selectedLearnerId) setSelectedLearnerId(lr[0].id);
+        setLearners(lr.items);
+        if (lr.items.length > 0 && !selectedLearnerId) setSelectedLearnerId(lr.items[0].id);
       } else if (roles.has("student") || roles.has("parent")) {
-        const lr = await api<Array<{ id: string; name: string }>>(`/schools/${school.id}/learners`);
-        setLearners(lr);
-        if (lr.length > 0 && !selectedLearnerId) setSelectedLearnerId(lr[0].id);
+        const lr = await api<{ items: Array<{ id: string; name: string }> }>(`/schools/${school.id}/learners/paged?page=1&page_size=50`);
+        setLearners(lr.items);
+        if (lr.items.length > 0 && !selectedLearnerId) setSelectedLearnerId(lr.items[0].id);
       }
     } catch (e) {
       setError((e as Error).message);
@@ -334,16 +344,101 @@ export default function SchedulePage() {
 
       {isStaff && (
         <div className="flex gap-2 border-b border-[var(--border)] pb-2">
-          <button type="button" className={tab === "calendar" ? "btn-primary text-xs" : "btn-secondary text-xs"} onClick={() => setTab("calendar")}>
+          <button type="button" className={tab === "calendar" ? "tab tab-active" : "tab"} onClick={() => setTab("calendar")}>
             Calendar ({lessons.length})
           </button>
-          <button type="button" className={tab === "recovery" ? "btn-primary text-xs" : "btn-secondary text-xs"} onClick={() => setTab("recovery")}>
-            Recovery & Proposals ({recoveryCases.length})
+          <button type="button" className={tab === "agenda" ? "tab tab-active" : "tab"} onClick={() => setTab("agenda")}>
+            Agenda ({agendaTable.total})
           </button>
-          <button type="button" className={tab === "analytics" ? "btn-primary text-xs" : "btn-secondary text-xs"} onClick={() => setTab("analytics")}>
+          <button type="button" className={tab === "recovery" ? "tab tab-active" : "tab"} onClick={() => setTab("recovery")}>
+            Recovery &amp; Proposals ({recoveryCases.length})
+          </button>
+          <button type="button" className={tab === "analytics" ? "tab tab-active" : "tab"} onClick={() => setTab("analytics")}>
             Analytics
           </button>
         </div>
+      )}
+
+      {tab === "agenda" && (
+        <DataTable
+          rows={agendaTable.rows}
+          rowKey={(r) => r.id}
+          total={agendaTable.total}
+          page={agendaTable.page}
+          pageSize={agendaTable.pageSize}
+          onPageChange={agendaTable.setPage}
+          onPageSizeChange={agendaTable.setPageSize}
+          search={agendaTable.searchInput}
+          onSearchChange={agendaTable.setSearchInput}
+          searchPlaceholder="Search lesson code…"
+          sortBy={agendaTable.sortBy}
+          sortDir={agendaTable.sortDir}
+          onSort={agendaTable.toggleSort}
+          loading={agendaTable.loading}
+          error={agendaTable.error}
+          onRetry={agendaTable.refresh}
+          onRefresh={agendaTable.refresh}
+          filters={
+            <select
+              aria-label="Lesson status"
+              value={agendaTable.filters.status ?? "all"}
+              onChange={(e) => agendaTable.setFilter("status", e.target.value)}
+              className="w-auto min-h-10 text-sm"
+            >
+              <option value="all">All statuses</option>
+              <option value="CONFIRMED">Confirmed</option>
+              <option value="IN_PROGRESS">In progress</option>
+              <option value="COMPLETED">Completed</option>
+              <option value="CANCELLED">Cancelled</option>
+              <option value="DISRUPTED">Disrupted</option>
+            </select>
+          }
+          columns={[
+            {
+              key: "code",
+              header: "Lesson",
+              sortKey: "lesson_code",
+              hideable: false,
+              cell: (r) => (
+                <div>
+                  <div className="font-medium">{r.lesson_code}</div>
+                  <div className="text-xs text-muted">{r.activity_type.replaceAll("_", " ")}</div>
+                </div>
+              ),
+            },
+            {
+              key: "time",
+              header: "Scheduled time",
+              sortKey: "planned_start_at",
+              cell: (r) => (
+                <span className="text-xs">
+                  {new Date(r.planned_start_at).toLocaleString()}
+                </span>
+              ),
+            },
+            {
+              key: "learner",
+              header: "Learner",
+              cell: (r) => r.learner_name || r.learner_id,
+            },
+            {
+              key: "instructor",
+              header: "Instructor",
+              cell: (r) => r.instructor_name || "Unassigned",
+            },
+            {
+              key: "vehicle",
+              header: "Vehicle",
+              cell: (r) => r.vehicle_label || "N/A",
+            },
+            {
+              key: "status",
+              header: "Status",
+              sortKey: "status",
+              cell: (r) => <StatusBadge status={r.status} />,
+            },
+          ]}
+        />
       )}
 
       {tab === "calendar" && (

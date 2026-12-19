@@ -2,9 +2,11 @@ from secrets import token_hex
 from typing import Literal
 from uuid import UUID
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Query
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, select
+
+from app.core.pagination import paginate_rows, resolve_sort
 
 from app.core.permissions import Actor, Member, roles
 from app.core.security import audit, require
@@ -25,6 +27,61 @@ class ReferralUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
     label: str | None = Field(None, min_length=1, max_length=100)
     active: bool | None = None
+
+
+@router.get("/paged")
+def list_referrals_paged(
+    db: DB,
+    m: Member,
+    q: str = Query("", max_length=120),
+    active_only: bool = Query(False),
+    sort_by: Literal["created", "code", "label"] = Query("created"),
+    sort_dir: Literal["asc", "desc"] = Query("desc"),
+    page: int = Query(1, ge=1),
+    page_size: int = Query(25, ge=1, le=100),
+):
+    r = roles(db, m)
+    privileged = bool(r & {"owner", "admin", "office"})
+    stmt = (
+        select(ReferralCode, Membership, User)
+        .join(
+            Membership,
+            (Membership.school_id == ReferralCode.school_id)
+            & (Membership.id == ReferralCode.owner_member_id),
+        )
+        .join(User, User.id == Membership.user_id)
+        .filter(ReferralCode.school_id == m.school_id)
+    )
+    if not privileged:
+        stmt = stmt.filter(ReferralCode.owner_member_id == m.id)
+    if active_only:
+        stmt = stmt.filter(ReferralCode.active.is_(True))
+    if q.strip():
+        pat = f"%{q.strip()}%"
+        stmt = stmt.filter((ReferralCode.code.ilike(pat)) | (ReferralCode.label.ilike(pat)) | (User.name.ilike(pat)))
+    p_col, s_col = resolve_sort(
+        sort_by,
+        sort_dir,
+        {"created": ReferralCode.created, "code": ReferralCode.code, "label": ReferralCode.label},
+        "created",
+        ReferralCode.id,
+    )
+    rows, meta = paginate_rows(db, stmt.order_by(p_col, s_col), page=page, page_size=page_size)
+    return {
+        "items": [
+            {
+                "id": str(ref.id),
+                "code": ref.code,
+                "label": ref.label,
+                "source_type": ref.source_type,
+                "owner_name": owner_user.name,
+                "active": ref.active,
+                "created": ref.created,
+            }
+            for ref, _, owner_user in rows
+        ],
+        **meta,
+    }
 
 
 @router.get("")

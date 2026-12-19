@@ -6,6 +6,7 @@ from fastapi import APIRouter, Query
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 
+from app.core.pagination import paginate_rows, resolve_sort
 from app.core.permissions import Actor, Member, learner, member, roles
 from app.core.security import audit, lock, now, require
 from app.db.models import (
@@ -222,6 +223,98 @@ def list_enrollments(
             }
             for e, l_row, _, u_row in rows
         ]
+    }
+
+
+@router.get("/paged")
+def list_enrollments_paged(
+    db: DB,
+    m: Member,
+    q: str = Query("", max_length=120),
+    status: str = Query("all"),
+    sort_by: Literal["created", "agreed_price", "status", "learner"] = Query("created"),
+    sort_dir: Literal["asc", "desc"] = Query("desc"),
+    page: int = Query(1, ge=1),
+    page_size: int = Query(25, ge=1, le=100),
+):
+    sid = m.school_id
+    r = roles(db, m)
+    privileged = bool(r & {"owner", "admin", "office"})
+    stmt = (
+        select(Enrollment, Learner, User)
+        .join(
+            Learner,
+            (Learner.school_id == Enrollment.school_id)
+            & (Learner.member_id == Enrollment.learner_id),
+        )
+        .join(
+            Membership,
+            (Membership.school_id == Learner.school_id)
+            & (Membership.id == Learner.member_id),
+        )
+        .join(User, User.id == Membership.user_id)
+        .filter(Enrollment.school_id == sid)
+    )
+    if not privileged:
+        allowed_ids: set[UUID] = set()
+        if "student" in r:
+            allowed_ids.add(m.id)
+        if "instructor" in r:
+            assigned = db.scalars(
+                select(Learner.member_id).filter_by(school_id=sid, instructor_id=m.id)
+            ).all()
+            allowed_ids.update(assigned)
+        if "parent" in r:
+            linked = db.scalars(
+                select(Guardian.learner_id).filter_by(
+                    school_id=sid, parent_id=m.id, active=True
+                )
+            ).all()
+            allowed_ids.update(linked)
+        if not allowed_ids:
+            return {"items": [], "page": page, "page_size": page_size, "total": 0, "total_pages": 1, "has_next": False, "has_previous": False}
+        stmt = stmt.filter(Enrollment.learner_id.in_(allowed_ids))
+
+    if status != "all":
+        stmt = stmt.filter(Enrollment.status == status)
+    if q.strip():
+        pat = f"%{q.strip()}%"
+        stmt = stmt.filter(
+            (Enrollment.enrollment_code.ilike(pat))
+            | (Learner.display_name.ilike(pat))
+            | (User.name.ilike(pat))
+        )
+
+    p_col, s_col = resolve_sort(
+        sort_by,
+        sort_dir,
+        {
+            "created": Enrollment.created,
+            "agreed_price": Enrollment.agreed_price_paise,
+            "status": Enrollment.status,
+            "learner": User.name,
+        },
+        "created",
+        Enrollment.id,
+    )
+    rows, meta = paginate_rows(db, stmt.order_by(p_col, s_col), page=page, page_size=page_size)
+    return {
+        "items": [
+            {
+                "id": str(e.id),
+                "enrollment_code": e.enrollment_code,
+                "learner_id": str(e.learner_id),
+                "learner_name": l_row.display_name or u_row.name,
+                "course_name": e.course_snapshot.get("name") if e.course_snapshot else None,
+                "agreed_price_paise": e.agreed_price_paise,
+                "status": e.status,
+                "enquiry_id": str(e.enquiry_id) if e.enquiry_id else None,
+                "created": e.created,
+                "updated": e.updated,
+            }
+            for e, l_row, u_row in rows
+        ],
+        **meta,
     }
 
 

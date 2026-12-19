@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, select
 
 from app.core.capabilities import effective_permissions
+from app.core.pagination import paginate_rows
 from app.core.permissions import Actor, Member, roles
 from app.core.security import audit, require
 from app.db.models import (
@@ -944,9 +945,17 @@ def list_learning_learners_paged(
         pat = f"%{q.strip()}%"
         stmt = stmt.filter((Learner.display_name.ilike(pat)) | (User.name.ilike(pat)))
 
-    rows = db.execute(stmt.order_by(User.name.asc())).all()
+    if readiness != "all":
+        if readiness == "NOT_EVALUATED":
+            all_ra = select(ReadinessAssessment.learner_id).filter_by(school_id=m.school_id)
+            stmt = stmt.filter(~Learner.member_id.in_(all_ra))
+        else:
+            ra_sub = select(ReadinessAssessment.learner_id).filter_by(school_id=m.school_id, status=readiness)
+            stmt = stmt.filter(Learner.member_id.in_(ra_sub))
+
+    rows, meta = paginate_rows(db, stmt.order_by(User.name.asc(), Learner.member_id.asc()), page=page, page_size=page_size)
     if not rows:
-        return {"total": 0, "page": page, "page_size": page_size, "items": []}
+        return {"items": [], **meta}
 
     learner_ids = [lr.member_id for lr, _ in rows]
     completed_lessons = db.execute(
@@ -989,10 +998,6 @@ def list_learning_learners_paged(
         ass_cnt = ass_map.get(lr.member_id, 0)
         pending_cnt = max(0, comp_cnt - ass_cnt)
         r_status = readiness_map.get(lr.member_id, "NOT_EVALUATED")
-        if readiness != "all" and r_status != readiness:
-            continue
-        if pending_only and pending_cnt == 0:
-            continue
         items.append(
             {
                 "learner_id": str(lr.member_id),
@@ -1004,11 +1009,7 @@ def list_learning_learners_paged(
             }
         )
 
-    total = len(items)
-    start = (page - 1) * page_size
     return {
-        "total": total,
-        "page": page,
-        "page_size": page_size,
-        "items": items[start : start + page_size],
+        "items": items,
+        **meta,
     }

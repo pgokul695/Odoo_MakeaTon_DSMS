@@ -1,9 +1,12 @@
 "use client";
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
 import { Plus } from "lucide-react";
 import { useWorkspace } from "../../../components/WorkspaceContext";
+import { DataTable } from "../../../components/ui/DataTable";
 import { Drawer } from "../../../components/ui/Drawer";
+import { StatusBadge } from "../../../components/ui/StatusBadge";
 import { api } from "../../../lib/api";
+import { useServerTable } from "../../../lib/useServerTable";
 
 type Course = {
   id: string;
@@ -39,39 +42,20 @@ function formatInr(paise: number) {
 export default function CoursesPage() {
   const { workspace } = useWorkspace();
   const school = workspace?.active_school;
-  const [courses, setCourses] = useState<Course[] | null>(null);
+  const canManage = school?.permissions.includes("courses.manage");
+  const table = useServerTable<Course>({
+    endpoint: school
+      ? `/schools/${school.id}/courses/paged?include_inactive=${canManage ? "true" : "false"}`
+      : null,
+    schoolId: school?.id,
+    defaultSortBy: "price",
+    defaultSortDir: "asc",
+    initialFilters: { category: "all" },
+  });
   const [creating, setCreating] = useState(false);
   const [editing, setEditing] = useState<Course | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-
-  const canManage = school?.permissions.includes("courses.manage");
-
-  const load = useCallback(async () => {
-    if (!school) return;
-    setError("");
-    try {
-      const res = await api<{ items: Course[] }>(
-        `/schools/${school.id}/courses?include_inactive=${canManage ? "true" : "false"}`,
-      );
-      setCourses(res.items);
-    } catch (e) {
-      setError((e as Error).message);
-    }
-  }, [school, canManage]);
-
-  useEffect(() => {
-    if (!school) return;
-    let alive = true;
-    api<{ items: Course[] }>(
-      `/schools/${school.id}/courses?include_inactive=${canManage ? "true" : "false"}`,
-    )
-      .then((res) => alive && setCourses(res.items))
-      .catch((e) => alive && setError((e as Error).message));
-    return () => {
-      alive = false;
-    };
-  }, [school, canManage]);
 
   if (!school) return null;
 
@@ -97,7 +81,7 @@ export default function CoursesPage() {
           .filter(Boolean),
       });
       setCreating(false);
-      await load();
+      table.refresh();
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -127,7 +111,7 @@ export default function CoursesPage() {
         "PATCH",
       );
       setEditing(null);
-      await load();
+      table.refresh();
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -159,71 +143,94 @@ export default function CoursesPage() {
 
       {error && <p role="alert">{error}</p>}
 
-      {courses === null ? (
-        <p className="text-sm text-muted">Loading courses…</p>
-      ) : courses.length === 0 ? (
-        <p className="text-sm text-muted">No active courses configured.</p>
-      ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {courses.map((c) => (
-            <article key={c.id} className="panel grid gap-3 content-between">
-              <div className="grid gap-2">
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--faint-foreground)]">
-                      {c.code} · v{c.version}
-                    </span>
-                    <h2 className="text-xl mt-0.5">{c.name}</h2>
-                  </div>
-                  <div className="text-right">
-                    <div className="font-heading text-xl font-bold text-primary">
-                      {formatInr(c.base_price_paise)}
-                    </div>
-                    <div className="text-xs text-muted">
-                      {c.pricing_model === "per_lesson"
-                        ? "per lesson"
-                        : "package"}
-                    </div>
-                  </div>
-                </div>
-                <p className="text-sm text-muted">{c.description}</p>
-                <div className="flex flex-wrap gap-2 pt-1">
-                  <span className="badge">
-                    {c.practical_lesson_count} × {c.lesson_duration_minutes}m
-                  </span>
-                  {c.cancellation_hours !== undefined && (
-                    <span className="badge off">
-                      Cancel {c.cancellation_hours}h prior
-                    </span>
-                  )}
-                  {c.extra_lesson_price_paise !== undefined && (
-                    <span className="badge off">
-                      Extra {formatInr(c.extra_lesson_price_paise)}
-                    </span>
-                  )}
-                  {c.included_services.map((svc) => (
-                    <span key={svc} className="badge off">
-                      {svc}
-                    </span>
-                  ))}
-                  {!c.active && <span className="badge off">Inactive</span>}
-                </div>
+      <DataTable
+        rows={table.rows}
+        rowKey={(r) => r.id}
+        total={table.total}
+        page={table.page}
+        pageSize={table.pageSize}
+        onPageChange={table.setPage}
+        onPageSizeChange={table.setPageSize}
+        search={table.searchInput}
+        onSearchChange={table.setSearchInput}
+        searchPlaceholder="Search course name or code…"
+        sortBy={table.sortBy}
+        sortDir={table.sortDir}
+        onSort={table.toggleSort}
+        loading={table.loading}
+        error={table.error}
+        onRetry={table.refresh}
+        onRefresh={table.refresh}
+        filters={
+          <select
+            aria-label="Vehicle category"
+            value={table.filters.category ?? "all"}
+            onChange={(e) => table.setFilter("category", e.target.value)}
+            className="w-auto min-h-10 text-sm"
+          >
+            <option value="all">All categories</option>
+            <option value="car">Car</option>
+            <option value="two_wheeler">Two-wheeler</option>
+            <option value="refresher">Refresher</option>
+          </select>
+        }
+        columns={[
+          {
+            key: "name",
+            header: "Course",
+            sortKey: "name",
+            hideable: false,
+            cell: (r) => (
+              <div>
+                <div className="font-medium">{r.name}</div>
+                <div className="text-xs text-muted">{r.code} · v{r.version}</div>
               </div>
-              {canManage && (
-                <div className="pt-2 border-t border-border flex justify-end">
-                  <button
-                    type="button"
-                    className="action min-h-10 px-2"
-                    onClick={() => setEditing(c)}
-                  >
-                    Edit terms
-                  </button>
-                </div>
-              )}
-            </article>
-          ))}
-        </div>
-      )}
+            ),
+          },
+          {
+            key: "category",
+            header: "Category",
+            cell: (r) => r.vehicle_category.replace("_", " "),
+          },
+          {
+            key: "lessons",
+            header: "Lessons",
+            sortKey: "lessons",
+            cell: (r) => `${r.practical_lesson_count} × ${r.lesson_duration_minutes}m`,
+          },
+          {
+            key: "price",
+            header: "Fee",
+            sortKey: "price",
+            cell: (r) => (
+              <span className="font-semibold">
+                {formatInr(r.base_price_paise)}
+                {r.pricing_model === "per_lesson" ? " / lesson" : ""}
+              </span>
+            ),
+          },
+          {
+            key: "status",
+            header: "Status",
+            cell: (r) => <StatusBadge status={r.active ? "ACTIVE" : "INACTIVE"} />,
+          },
+          {
+            key: "actions",
+            header: "",
+            hideable: false,
+            cell: (r) =>
+              canManage ? (
+                <button
+                  type="button"
+                  className="btn-secondary text-xs"
+                  onClick={() => setEditing(r)}
+                >
+                  Edit
+                </button>
+              ) : null,
+          },
+        ]}
+      />
 
       <Drawer
         open={creating}

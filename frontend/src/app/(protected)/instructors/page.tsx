@@ -1,8 +1,11 @@
 "use client";
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
 import { useWorkspace } from "../../../components/WorkspaceContext";
+import { DataTable } from "../../../components/ui/DataTable";
 import { Drawer } from "../../../components/ui/Drawer";
+import { StatusBadge } from "../../../components/ui/StatusBadge";
 import { api } from "../../../lib/api";
+import { useServerTable } from "../../../lib/useServerTable";
 
 type InstructorItem = {
   id: string;
@@ -22,36 +25,18 @@ type InstructorItem = {
 export default function InstructorsPage() {
   const { workspace } = useWorkspace();
   const school = workspace?.active_school;
-  const [items, setItems] = useState<InstructorItem[] | null>(null);
+  const table = useServerTable<InstructorItem>({
+    endpoint: school ? `/schools/${school.id}/instructors/paged` : null,
+    schoolId: school?.id,
+    defaultSortBy: "name",
+    defaultSortDir: "asc",
+    initialFilters: { status: "all", category: "all" },
+  });
   const [selected, setSelected] = useState<InstructorItem | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
   const canManage = school?.permissions.includes("instructors.manage");
-
-  const load = useCallback(async () => {
-    if (!school) return;
-    setError("");
-    try {
-      const rows = await api<InstructorItem[]>(
-        `/schools/${school.id}/instructors`,
-      );
-      setItems(rows);
-    } catch (e) {
-      setError((e as Error).message);
-    }
-  }, [school]);
-
-  useEffect(() => {
-    if (!school) return;
-    let alive = true;
-    api<InstructorItem[]>(`/schools/${school.id}/instructors`)
-      .then((rows) => alive && setItems(rows))
-      .catch((e) => alive && setError((e as Error).message));
-    return () => {
-      alive = false;
-    };
-  }, [school]);
 
   if (!school) return null;
 
@@ -83,7 +68,7 @@ export default function InstructorsPage() {
         "PATCH",
       );
       setSelected(null);
-      await load();
+      table.refresh();
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -103,55 +88,95 @@ export default function InstructorsPage() {
 
       {error && <p role="alert">{error}</p>}
 
-      <section className="panel">
-        {items === null ? (
-          <p className="text-sm text-muted">Loading instructors…</p>
-        ) : items.length === 0 ? (
-          <p className="text-sm text-muted">No active instructors found.</p>
-        ) : (
-          items.map((inst) => (
-            <div key={inst.id} className="row first:border-t-0 first:mt-0">
-              <div className="flex-1 min-w-44">
-                <div className="flex items-center gap-2">
-                  <strong>{inst.name}</strong>
-                  <span
-                    className={
-                      inst.engagement_status === "active"
-                        ? "badge"
-                        : "badge off"
-                    }
-                  >
-                    {inst.engagement_status.replace("_", " ")}
-                  </span>
-                </div>
-                <p className="text-sm text-muted">
-                  {inst.email}
-                  {inst.phone ? ` · ${inst.phone}` : ""}
-                </p>
-                <p className="text-xs text-[var(--faint-foreground)] mt-1">
-                  Categories:{" "}
-                  {inst.vehicle_categories.length
-                    ? inst.vehicle_categories.join(", ")
-                    : "Not set"}{" "}
-                  · Shifts:{" "}
-                  {inst.preferred_shifts.length
-                    ? inst.preferred_shifts.join(", ")
-                    : "Not set"}
-                </p>
+      <DataTable
+        rows={table.rows}
+        rowKey={(r) => r.id}
+        total={table.total}
+        page={table.page}
+        pageSize={table.pageSize}
+        onPageChange={table.setPage}
+        onPageSizeChange={table.setPageSize}
+        search={table.searchInput}
+        onSearchChange={table.setSearchInput}
+        searchPlaceholder="Search instructor name or email…"
+        sortBy={table.sortBy}
+        sortDir={table.sortDir}
+        onSort={table.toggleSort}
+        loading={table.loading}
+        error={table.error}
+        onRetry={table.refresh}
+        onRefresh={table.refresh}
+        filters={
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              aria-label="Status filter"
+              value={table.filters.status ?? "all"}
+              onChange={(e) => table.setFilter("status", e.target.value)}
+              className="w-auto min-h-10 text-sm"
+            >
+              <option value="all">All statuses</option>
+              <option value="active">Active</option>
+              <option value="on_leave">On leave</option>
+              <option value="inactive">Inactive</option>
+            </select>
+            <select
+              aria-label="Category filter"
+              value={table.filters.category ?? "all"}
+              onChange={(e) => table.setFilter("category", e.target.value)}
+              className="w-auto min-h-10 text-sm"
+            >
+              <option value="all">All categories</option>
+              <option value="car">Car</option>
+              <option value="two_wheeler">Two-wheeler</option>
+            </select>
+          </div>
+        }
+        columns={[
+          {
+            key: "name",
+            header: "Instructor",
+            sortKey: "name",
+            hideable: false,
+            cell: (r) => (
+              <div>
+                <div className="font-medium">{r.name}</div>
+                <div className="text-xs text-muted">{r.email}</div>
               </div>
-              {(canManage || inst.id === school.member) && (
+            ),
+          },
+          {
+            key: "categories",
+            header: "Vehicle categories",
+            cell: (r) =>
+              r.vehicle_categories.length ? (
+                r.vehicle_categories.join(", ")
+              ) : (
+                <span className="text-muted">Not set</span>
+              ),
+          },
+          {
+            key: "status",
+            header: "Status",
+            sortKey: "status",
+            cell: (r) => <StatusBadge status={r.engagement_status.toUpperCase()} />,
+          },
+          {
+            key: "actions",
+            header: "",
+            hideable: false,
+            cell: (r) =>
+              canManage || r.id === school.member ? (
                 <button
                   type="button"
-                  className="action min-h-10 px-3"
-                  onClick={() => setSelected(inst)}
+                  className="btn-secondary text-xs"
+                  onClick={() => setSelected(r)}
                 >
-                  Edit profile
+                  Edit
                 </button>
-              )}
-            </div>
-          ))
-        )}
-      </section>
+              ) : null,
+          },
+        ]}
+      />
 
       <Drawer
         open={Boolean(selected)}

@@ -2,8 +2,11 @@
 import { useCallback, useEffect, useState } from "react";
 import { BadgeCheck, FileCheck2 } from "lucide-react";
 import { useWorkspace } from "../../../components/WorkspaceContext";
+import { DataTable } from "../../../components/ui/DataTable";
 import { Drawer } from "../../../components/ui/Drawer";
+import { StatusBadge } from "../../../components/ui/StatusBadge";
 import { api } from "../../../lib/api";
+import { useServerTable } from "../../../lib/useServerTable";
 
 type JourneyItem = {
   id: string;
@@ -26,8 +29,13 @@ export default function LicencesPage() {
   const { workspace } = useWorkspace();
   const school = workspace?.active_school;
   const canManage = school?.permissions.includes("licences.manage");
-
-  const [items, setItems] = useState<JourneyItem[]>([]);
+  const table = useServerTable<JourneyItem>({
+    endpoint: school ? `/schools/${school.id}/licence-journeys/paged` : null,
+    schoolId: school?.id,
+    defaultSortBy: "updated",
+    defaultSortDir: "desc",
+    initialFilters: { stage: "all", expiring_only: "all" },
+  });
   const [analytics, setAnalytics] = useState<{
     total_journeys: number;
     expiring_ll_count: number;
@@ -41,24 +49,21 @@ export default function LicencesPage() {
   const load = useCallback(async () => {
     if (!school) return;
     setError("");
+    table.refresh();
     try {
-      const [jr, an] = await Promise.all([
-        api<{ items: JourneyItem[] }>(`/schools/${school.id}/licence-journeys`),
-        api<typeof analytics>(`/schools/${school.id}/licences/analytics`),
-      ]);
-      setItems(jr.items);
+      const an = await api<typeof analytics>(`/schools/${school.id}/licences/analytics`);
       setAnalytics(an);
     } catch (e) {
       setError((e as Error).message);
     }
-  }, [school]);
+  }, [school, table]);
 
   useEffect(() => {
-    const t = setTimeout(() => {
-      void load();
-    }, 0);
-    return () => clearTimeout(t);
-  }, [load]);
+    if (!school) return;
+    api<typeof analytics>(`/schools/${school.id}/licences/analytics`)
+      .then(setAnalytics)
+      .catch(() => {});
+  }, [school]);
 
   if (!school) return null;
 
@@ -125,42 +130,94 @@ export default function LicencesPage() {
         </div>
       )}
 
-      <div className="panel p-0 overflow-x-auto">
-        <table className="w-full text-sm border-collapse">
-          <thead>
-            <tr className="border-b border-[var(--border)] text-left text-xs uppercase text-muted">
-              <th className="p-3">Learner</th>
-              <th className="p-3">Category</th>
-              <th className="p-3">Stage</th>
-              <th className="p-3">LL Number / Expiry</th>
-              <th className="p-3">DL Eligible From</th>
-            </tr>
-          </thead>
-          <tbody>
-            {items.map((j) => (
-              <tr
-                key={j.id}
-                className="border-b border-[var(--border)] last:border-0 hover:bg-[var(--surface-hover)] cursor-pointer"
-                onClick={() => setSelected(j)}
-              >
-                <td className="p-3 font-medium">{j.learner_name || j.learner_id}</td>
-                <td className="p-3">{j.vehicle_category}</td>
-                <td className="p-3"><span className="badge">{j.stage.replaceAll("_", " ")}</span></td>
-                <td className="p-3 text-xs">
-                  <div>{j.ll_number || "Not issued"}</div>
-                  <div className="text-muted">{j.ll_expiry_date || "—"}</div>
-                </td>
-                <td className="p-3 text-xs">{j.dl_earliest_eligible_date || "—"}</td>
-              </tr>
-            ))}
-            {items.length === 0 && (
-              <tr>
-                <td colSpan={5} className="p-6 text-center text-muted">No licence journeys recorded.</td>
-              </tr>
-            )}
-          </tbody>
-        </table>
-      </div>
+      <DataTable
+        rows={table.rows}
+        rowKey={(r) => r.id}
+        total={table.total}
+        page={table.page}
+        pageSize={table.pageSize}
+        onPageChange={table.setPage}
+        onPageSizeChange={table.setPageSize}
+        search={table.searchInput}
+        onSearchChange={table.setSearchInput}
+        searchPlaceholder="Search LL number, application, or stage…"
+        sortBy={table.sortBy}
+        sortDir={table.sortDir}
+        onSort={table.toggleSort}
+        loading={table.loading}
+        error={table.error}
+        onRetry={table.refresh}
+        onRefresh={table.refresh}
+        onRowClick={(r) => setSelected(r)}
+        filters={
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              aria-label="Stage filter"
+              value={table.filters.stage ?? "all"}
+              onChange={(e) => table.setFilter("stage", e.target.value)}
+              className="w-auto min-h-10 text-sm"
+            >
+              <option value="all">All stages</option>
+              <option value="DOCUMENTS_PENDING">Documents pending</option>
+              <option value="LL_APPLIED">LL applied</option>
+              <option value="LL_ISSUED">LL issued</option>
+              <option value="DL_APPLIED">DL applied</option>
+              <option value="DL_TEST_SCHEDULED">DL test scheduled</option>
+              <option value="DL_PASSED">DL passed</option>
+              <option value="DL_FAILED">DL failed</option>
+              <option value="DL_ISSUED">DL issued</option>
+            </select>
+            <label className="inline-flex items-center gap-1.5 text-xs">
+              <input
+                type="checkbox"
+                checked={table.filters.expiring_only === "true"}
+                onChange={(e) =>
+                  table.setFilter("expiring_only", e.target.checked ? "true" : "all")
+                }
+              />
+              Expiring LL (&le;30d)
+            </label>
+          </div>
+        }
+        columns={[
+          {
+            key: "learner",
+            header: "Learner",
+            hideable: false,
+            cell: (r) => <span className="font-medium">{r.learner_name || r.learner_id}</span>,
+          },
+          {
+            key: "category",
+            header: "Category",
+            cell: (r) => r.vehicle_category.replaceAll("_", " "),
+          },
+          {
+            key: "stage",
+            header: "Stage",
+            sortKey: "stage",
+            cell: (r) => <StatusBadge status={r.stage} />,
+          },
+          {
+            key: "ll",
+            header: "LL Number / Expiry",
+            sortKey: "ll_expiry",
+            cell: (r) => (
+              <div className="text-xs">
+                <div>{r.ll_number || "Not issued"}</div>
+                <div className="text-muted">
+                  {r.ll_expiry_date || "—"}
+                  {r.ll_expired ? " (Expired)" : r.ll_expiring_soon ? " (Expiring soon)" : ""}
+                </div>
+              </div>
+            ),
+          },
+          {
+            key: "eligible",
+            header: "DL Eligible From",
+            cell: (r) => <span className="text-xs">{r.dl_earliest_eligible_date || "—"}</span>,
+          },
+        ]}
+      />
 
       <Drawer
         open={Boolean(selected)}

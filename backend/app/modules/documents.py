@@ -9,7 +9,9 @@ from dateutil.relativedelta import relativedelta
 from fastapi import APIRouter, Query
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import select
+from sqlalchemy import or_, select
+
+from app.core.pagination import paginate_scalars, resolve_sort
 
 from app.core.permissions import Actor, Member, learner, roles
 from app.core.security import audit, now, require
@@ -100,6 +102,53 @@ def _authorize_document_read(db: DB, m: Member, learner_id: UUID) -> None:
         require(g is not None, 403, "Document access not authorized for this guardian link")
         return
     require(False, 403, "Document access denied")
+
+
+@router.get("/paged")
+def list_documents_paged(
+    db: DB,
+    m: Member,
+    q: str = Query("", max_length=120),
+    review_status: str = Query("all"),
+    category: str = Query("all"),
+    sort_by: Literal["created", "category", "review_status"] = Query("created"),
+    sort_dir: Literal["asc", "desc"] = Query("desc"),
+    page: int = Query(1, ge=1),
+    page_size: int = Query(25, ge=1, le=100),
+):
+    require(roles(db, m) & {"owner", "admin", "office"}, 403, "Document queue access denied")
+    stmt = select(LearnerDocument).filter_by(school_id=m.school_id)
+    if review_status != "all":
+        stmt = stmt.filter(LearnerDocument.review_status == review_status)
+    if category != "all":
+        stmt = stmt.filter(LearnerDocument.category == category)
+    if q.strip():
+        pat = f"%{q.strip()}%"
+        stmt = stmt.filter(or_(LearnerDocument.original_filename.ilike(pat), LearnerDocument.category.ilike(pat)))
+    p_col, s_col = resolve_sort(
+        sort_by,
+        sort_dir,
+        {"created": LearnerDocument.created, "category": LearnerDocument.category, "review_status": LearnerDocument.review_status},
+        "created",
+        LearnerDocument.id,
+    )
+    rows, meta = paginate_scalars(db, stmt.order_by(p_col, s_col), page=page, page_size=page_size)
+    return {
+        "items": [
+            {
+                "id": str(d.id),
+                "learner_id": str(d.learner_id),
+                "category": d.category,
+                "original_filename": d.original_filename,
+                "mime_type": d.mime_type,
+                "size_bytes": d.size_bytes,
+                "review_status": d.review_status,
+                "created": d.created,
+            }
+            for d in rows
+        ],
+        **meta,
+    }
 
 
 @router.get("")

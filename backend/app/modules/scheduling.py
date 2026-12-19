@@ -10,6 +10,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
 from app.core.capabilities import effective_permissions
+from app.core.pagination import paginate_scalars, resolve_sort
 from app.core.permissions import Actor, Member, member, roles
 from app.core.security import audit, lock, require
 from app.core.vehicle_compatibility import (
@@ -923,6 +924,112 @@ def list_lessons(
             )
             for l in rows
         ]
+    }
+
+
+@router.get("/lessons/paged")
+def list_lessons_paged(
+    db: DB,
+    m: Member,
+    q: str = Query("", max_length=120),
+    status: str = Query("all"),
+    activity_type: str = Query("all"),
+    start_date: date | None = None,
+    end_date: date | None = None,
+    sort_by: Literal["planned_start_at", "status", "lesson_code"] = Query("planned_start_at"),
+    sort_dir: Literal["asc", "desc"] = Query("desc"),
+    page: int = Query(1, ge=1),
+    page_size: int = Query(25, ge=1, le=100),
+):
+    r = roles(db, m)
+    stmt = select(ScheduledLesson).filter_by(school_id=m.school_id)
+    hide_private = False
+
+    if r & {"owner", "admin", "office"}:
+        pass
+    elif "instructor" in r:
+        stmt = stmt.filter(ScheduledLesson.instructor_id == m.id)
+    elif "student" in r:
+        stmt = stmt.filter(ScheduledLesson.learner_id == m.id)
+        hide_private = True
+    elif "parent" in r:
+        linked_ids = list(
+            db.scalars(
+                select(Guardian.learner_id).filter_by(
+                    school_id=m.school_id, parent_id=m.id, active=True
+                )
+            ).all()
+        )
+        if not linked_ids:
+            return {"items": [], "page": page, "page_size": page_size, "total": 0, "total_pages": 1, "has_next": False, "has_previous": False}
+        stmt = stmt.filter(ScheduledLesson.learner_id.in_(linked_ids))
+        hide_private = True
+    else:
+        require(False, 403, "Access denied")
+
+    if status and status != "all":
+        stmt = stmt.filter(ScheduledLesson.status == status)
+    if activity_type and activity_type != "all":
+        stmt = stmt.filter(ScheduledLesson.activity_type == activity_type)
+    if start_date:
+        stmt = stmt.filter(
+            ScheduledLesson.planned_start_at >= datetime.combine(start_date, time.min, tzinfo=timezone.utc)
+        )
+    if end_date:
+        stmt = stmt.filter(
+            ScheduledLesson.planned_start_at < datetime.combine(end_date + timedelta(days=1), time.min, tzinfo=timezone.utc)
+        )
+    if q.strip():
+        stmt = stmt.filter(ScheduledLesson.lesson_code.ilike(f"%{q.strip()}%"))
+
+    p_col, s_col = resolve_sort(
+        sort_by,
+        sort_dir,
+        {
+            "planned_start_at": ScheduledLesson.planned_start_at,
+            "status": ScheduledLesson.status,
+            "lesson_code": ScheduledLesson.lesson_code,
+        },
+        "planned_start_at",
+        ScheduledLesson.id,
+    )
+    rows, meta = paginate_scalars(db, stmt.order_by(p_col, s_col), page=page, page_size=page_size)
+    m_ids = list({x for l in rows for x in (l.learner_id, l.instructor_id) if x})
+    name_map = (
+        {
+            mem.id: u.name
+            for mem, u in db.execute(
+                select(Membership, User)
+                .join(User, User.id == Membership.user_id)
+                .filter(Membership.school_id == m.school_id, Membership.id.in_(m_ids))
+            ).all()
+        }
+        if m_ids
+        else {}
+    )
+    v_ids = list({l.vehicle_id for l in rows if l.vehicle_id})
+    veh_map = (
+        {
+            v.id: f"{v.fleet_code} ({v.registration_number})"
+            for v in db.scalars(
+                select(Vehicle).filter(Vehicle.school_id == m.school_id, Vehicle.id.in_(v_ids))
+            ).all()
+        }
+        if v_ids
+        else {}
+    )
+    return {
+        "items": [
+            _serialize_lesson(
+                l,
+                learner_name=name_map.get(l.learner_id),
+                instructor_name=name_map.get(l.instructor_id) if l.instructor_id else None,
+                vehicle_label=veh_map.get(l.vehicle_id) if l.vehicle_id else None,
+                hide_private_locations=hide_private,
+            )
+            for l in rows
+        ],
+        **meta,
     }
 
 

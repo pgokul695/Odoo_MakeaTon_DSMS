@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, select
 
 from app.core.capabilities import effective_permissions, enabled_school_extensions
+from app.core.pagination import paginate_scalars, resolve_sort
 from app.core.permissions import Actor, Member, member
 from app.core.security import audit, lock, require
 from app.db.models import (
@@ -165,6 +166,95 @@ def garage_overview(db: DB, m: Member):
         "closed_work_orders": sum(1 for w in wos if w.status == "CLOSED"),
         "low_stock_parts": sum(1 for p in parts if p.quantity <= p.min_quantity),
         "mechanics": mechanics,
+    }
+
+
+@router.get("/work-orders/paged")
+def list_work_orders_paged(
+    db: DB,
+    m: Member,
+    q: str = Query("", max_length=120),
+    status: str = Query("all"),
+    priority: str = Query("all"),
+    sort_by: Literal["created", "priority", "status"] = Query("created"),
+    sort_dir: Literal["asc", "desc"] = Query("desc"),
+    page: int = Query(1, ge=1),
+    page_size: int = Query(25, ge=1, le=100),
+):
+    _require_garage(db, m, "garage.read")
+    stmt = select(WorkOrder).filter_by(school_id=m.school_id)
+    if status != "all":
+        stmt = stmt.filter(WorkOrder.status == status)
+    if priority != "all":
+        stmt = stmt.filter(WorkOrder.priority == priority)
+    if q.strip():
+        pat = f"%{q.strip()}%"
+        stmt = stmt.filter((WorkOrder.work_order_number.ilike(pat)) | (WorkOrder.title.ilike(pat)))
+    p_col, s_col = resolve_sort(
+        sort_by,
+        sort_dir,
+        {"created": WorkOrder.created, "priority": WorkOrder.priority, "status": WorkOrder.status},
+        "created",
+        WorkOrder.id,
+    )
+    rows, meta = paginate_scalars(db, stmt.order_by(p_col, s_col), page=page, page_size=page_size)
+    v_ids = list({w.vehicle_id for w in rows})
+    v_map = (
+        {
+            v.id: v
+            for v in db.scalars(
+                select(Vehicle).filter(Vehicle.school_id == m.school_id, Vehicle.id.in_(v_ids))
+            ).all()
+        }
+        if v_ids
+        else {}
+    )
+    mech_ids = list({w.assigned_mechanic_id for w in rows if w.assigned_mechanic_id})
+    mech_map = (
+        {
+            mem.id: u.name
+            for mem, u in db.execute(
+                select(Membership, User)
+                .join(User, User.id == Membership.user_id)
+                .filter(Membership.school_id == m.school_id, Membership.id.in_(mech_ids))
+            ).all()
+        }
+        if mech_ids
+        else {}
+    )
+    return {
+        "items": [_serialize_wo(w, v_map.get(w.vehicle_id), mech_map.get(w.assigned_mechanic_id)) for w in rows],
+        **meta,
+    }
+
+
+@router.get("/parts/paged")
+def list_parts_paged(
+    db: DB,
+    m: Member,
+    q: str = Query("", max_length=120),
+    page: int = Query(1, ge=1),
+    page_size: int = Query(25, ge=1, le=100),
+):
+    _require_garage(db, m, "garage.inventory.read")
+    stmt = select(InventoryPart).filter_by(school_id=m.school_id)
+    if q.strip():
+        pat = f"%{q.strip()}%"
+        stmt = stmt.filter((InventoryPart.name.ilike(pat)) | (InventoryPart.sku.ilike(pat)))
+    rows, meta = paginate_scalars(db, stmt.order_by(InventoryPart.name.asc(), InventoryPart.id.asc()), page=page, page_size=page_size)
+    return {
+        "items": [
+            {
+                "id": str(p.id),
+                "sku": p.sku,
+                "name": p.name,
+                "quantity_on_hand": p.quantity_on_hand,
+                "reorder_threshold": p.reorder_threshold,
+                "unit_cost_paise": p.unit_cost_paise,
+            }
+            for p in rows
+        ],
+        **meta,
     }
 
 

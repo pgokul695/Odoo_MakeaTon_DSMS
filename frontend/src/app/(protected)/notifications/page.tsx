@@ -3,22 +3,28 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { CheckCheck } from "lucide-react";
 import { useWorkspace } from "../../../components/WorkspaceContext";
+import { DataTable } from "../../../components/ui/DataTable";
+import { StatusBadge } from "../../../components/ui/StatusBadge";
 import {
   ActionItem,
   NotificationItem,
   fetchActionItems,
-  fetchNotifications,
   markAllNotificationsRead,
   markNotificationRead,
 } from "../../../lib/api";
+import { useServerTable } from "../../../lib/useServerTable";
 
 export default function NotificationsPage() {
   const { workspace, reload } = useWorkspace();
   const school = workspace?.active_school;
-  const [notifications, setNotifications] = useState<NotificationItem[] | null>(
-    null,
-  );
-  const [unreadCount, setUnreadCount] = useState(0);
+  const table = useServerTable<NotificationItem>({
+    endpoint: school ? `/notifications/paged?school_id=${encodeURIComponent(school.id)}` : null,
+    schoolId: school?.id,
+    defaultSortBy: "created",
+    defaultSortDir: "desc",
+    initialFilters: { unread_only: "all" },
+  });
+  const unreadCount = workspace?.unread_notifications ?? 0;
   const [actionItems, setActionItems] = useState<ActionItem[] | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -26,29 +32,20 @@ export default function NotificationsPage() {
   const loadData = useCallback(async () => {
     if (!school) return;
     setError("");
+    table.refresh();
     try {
-      const [notifRes, actionRes] = await Promise.all([
-        fetchNotifications(school.id),
-        fetchActionItems(school.id),
-      ]);
-      setNotifications(notifRes.items);
-      setUnreadCount(notifRes.unread_count);
+      const actionRes = await fetchActionItems(school.id);
       setActionItems(actionRes.items);
     } catch (e) {
       setError((e as Error).message);
     }
-  }, [school]);
+  }, [school, table]);
 
   useEffect(() => {
     if (!school) return;
     let alive = true;
-    Promise.all([fetchNotifications(school.id), fetchActionItems(school.id)])
-      .then(([notifRes, actionRes]) => {
-        if (!alive) return;
-        setNotifications(notifRes.items);
-        setUnreadCount(notifRes.unread_count);
-        setActionItems(actionRes.items);
-      })
+    fetchActionItems(school.id)
+      .then((actionRes) => alive && setActionItems(actionRes.items))
       .catch((e) => alive && setError((e as Error).message));
     return () => {
       alive = false;
@@ -88,10 +85,9 @@ export default function NotificationsPage() {
     <div className="grid gap-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1>Notifications & action centre</h1>
+          <h1>Notifications &amp; tasks</h1>
           <p className="text-sm text-muted mt-1">
-            Reading a notification does not automatically resolve operational
-            action items.
+            Tasks needing attention and recent updates.
           </p>
         </div>
         {unreadCount > 0 && (
@@ -133,48 +129,83 @@ export default function NotificationsPage() {
         )}
       </section>
 
-      <section className="panel grid gap-3">
+      <section className="grid gap-3">
         <h2>Notifications</h2>
-        {notifications === null ? (
-          <p className="text-sm text-muted">Loading notifications…</p>
-        ) : notifications.length === 0 ? (
-          <p className="text-sm text-muted">No notifications yet.</p>
-        ) : (
-          notifications.map((n) => (
-            <div key={n.id} className="row">
-              <div className="flex-1 min-w-44">
-                <div className="flex items-center gap-2">
-                  <strong>{n.title}</strong>
-                  {!n.read_at && <span className="badge">Unread</span>}
+        <DataTable
+          rows={table.rows}
+          rowKey={(r) => r.id}
+          total={table.total}
+          page={table.page}
+          pageSize={table.pageSize}
+          onPageChange={table.setPage}
+          onPageSizeChange={table.setPageSize}
+          search={table.searchInput}
+          onSearchChange={table.setSearchInput}
+          searchPlaceholder="Search notifications…"
+          loading={table.loading}
+          error={table.error}
+          onRetry={table.refresh}
+          onRefresh={table.refresh}
+          filters={
+            <label className="inline-flex items-center gap-1.5 text-xs">
+              <input
+                type="checkbox"
+                checked={table.filters.unread_only === "true"}
+                onChange={(e) =>
+                  table.setFilter("unread_only", e.target.checked ? "true" : "all")
+                }
+              />
+              Unread only
+            </label>
+          }
+          columns={[
+            {
+              key: "title",
+              header: "Notification",
+              hideable: false,
+              cell: (r) => (
+                <div>
+                  <div className="font-medium">{r.title}</div>
+                  <div className="text-xs text-muted">{r.body}</div>
                 </div>
-                <p className="text-sm text-muted mt-0.5">{n.body}</p>
-                <small className="text-xs text-muted">
-                  {new Date(n.created).toLocaleString("en-IN", {
-                    timeZone: school.timezone,
-                  })}{" "}
-                  ({school.timezone})
-                </small>
-              </div>
-              <div className="flex items-center gap-3 shrink-0">
-                {n.route && (
-                  <Link href={n.route} className="action">
-                    View
-                  </Link>
-                )}
-                {!n.read_at && (
-                  <button
-                    type="button"
-                    disabled={busy}
-                    className="action min-h-11 px-2"
-                    onClick={() => readOne(n.id)}
-                  >
-                    Mark read
-                  </button>
-                )}
-              </div>
-            </div>
-          ))
-        )}
+              ),
+            },
+            {
+              key: "status",
+              header: "State",
+              cell: (r) => (
+                <StatusBadge
+                  status={r.read_at ? "INACTIVE" : "ISSUED"}
+                  label={r.read_at ? "Read" : "Unread"}
+                />
+              ),
+            },
+            {
+              key: "actions",
+              header: "",
+              hideable: false,
+              cell: (r) => (
+                <div className="flex items-center justify-end gap-2">
+                  {r.route && (
+                    <Link href={r.route} className="btn-secondary text-xs">
+                      View
+                    </Link>
+                  )}
+                  {!r.read_at && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      className="btn-quiet text-xs"
+                      onClick={() => readOne(r.id)}
+                    >
+                      Mark read
+                    </button>
+                  )}
+                </div>
+              ),
+            },
+          ]}
+        />
       </section>
     </div>
   );

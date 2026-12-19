@@ -1,10 +1,12 @@
 "use client";
-import { useCallback, useEffect, useState } from "react";
-import { AlertTriangle, CarFront, Plus, Search, ShieldAlert, Wrench } from "lucide-react";
+import { useState } from "react";
+import { AlertTriangle, CarFront, Plus, ShieldAlert, Wrench } from "lucide-react";
 import { useWorkspace } from "../../../components/WorkspaceContext";
+import { DataTable, type DataColumn } from "../../../components/ui/DataTable";
 import { Drawer } from "../../../components/ui/Drawer";
-import { IndeterminateCheckbox, SortableHeader } from "../../../components/ui/DataTableControls";
+import { StatusBadge } from "../../../components/ui/StatusBadge";
 import { api } from "../../../lib/api";
+import { useServerTable } from "../../../lib/useServerTable";
 
 type Custodian = {
   id: string;
@@ -108,19 +110,7 @@ export default function FleetPage() {
   const canExpense = perms.has("fleet.expenses.manage");
   const canResolve = perms.has("fleet.restrictions.resolve");
 
-  const [q, setQ] = useState("");
-  const [category, setCategory] = useState("");
-  const [status, setStatus] = useState("");
-  const [compliance, setCompliance] = useState("");
-  const [sortBy, setSortBy] = useState<"fleet_code" | "registration_number" | "odometer_km" | "operational_status">("fleet_code");
-  const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
-  const [page, setPage] = useState(1);
-
-  const [items, setItems] = useState<VehicleRow[]>([]);
-  const [total, setTotal] = useState(0);
-  const [groupCounts, setGroupCounts] = useState<Record<string, number>>({});
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
-  const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [feedback, setFeedback] = useState("");
 
@@ -130,43 +120,18 @@ export default function FleetPage() {
   const [detailTab, setDetailTab] = useState<"overview" | "inspections" | "incidents" | "expenses" | "challans">("overview");
   const [busy, setBusy] = useState(false);
 
-  const load = useCallback(async () => {
-    if (!school) return;
-    setLoading(true);
-    setError("");
-    try {
-      const qs = new URLSearchParams({
-        q,
-        category,
-        status,
-        compliance_status: compliance,
-        sort_by: sortBy,
-        sort_dir: sortDir,
-        group_by: "operational_status",
-        page: String(page),
-        page_size: "25",
-      });
-      const res = await api<{
-        items: VehicleRow[];
-        total: number;
-        group_counts: Record<string, number>;
-      }>(`/schools/${school.id}/vehicles/paged?${qs.toString()}`);
-      setItems(res.items);
-      setTotal(res.total);
-      setGroupCounts(res.group_counts || {});
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setLoading(false);
-    }
-  }, [school, q, category, status, compliance, sortBy, sortDir, page]);
+  const table = useServerTable<VehicleRow>({
+    schoolId: school?.id,
+    endpoint: school ? `/schools/${school.id}/vehicles/paged` : "",
+    defaultSortBy: "fleet_code",
+    defaultSortDir: "asc",
+    defaultPageSize: 25,
+    initialFilters: { category: "", status: "", compliance_status: "" },
+  });
 
-  useEffect(() => {
-    const t = setTimeout(() => {
-      void load();
-    }, 150);
-    return () => clearTimeout(t);
-  }, [load]);
+  const load = async () => {
+    table.refresh();
+  };
 
   async function openDetail(id: string) {
     if (!school) return;
@@ -353,25 +318,13 @@ export default function FleetPage() {
 
   if (!school) return null;
 
-  const allOnPageSelected = items.length > 0 && items.every((v) => selectedIds.has(v.id));
-  const someOnPageSelected = items.some((v) => selectedIds.has(v.id));
-
-  function toggleSort(col: typeof sortBy) {
-    if (sortBy === col) setSortDir((d) => (d === "asc" ? "desc" : "asc"));
-    else {
-      setSortBy(col);
-      setSortDir("asc");
-    }
-  }
-
   return (
     <div className="grid gap-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <div className="flex items-center gap-2.5">
             <h1 className="text-2xl font-bold tracking-tight">Fleet</h1>
-            <span className="badge">{total} vehicles</span>
-            <span className="badge badge-success">{groupCounts.available || 0} available</span>
+            <span className="badge">{table.total} vehicles</span>
           </div>
           <p className="text-sm text-muted mt-0.5">
             School vehicles, compliance dates, custodianship, inspections, breakdowns, and challans.
@@ -406,148 +359,129 @@ export default function FleetPage() {
         <div className="panel text-sm border-[var(--primary)]/40">{feedback}</div>
       )}
 
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="relative flex-1 min-w-[220px]">
-          <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted pointer-events-none" />
-          <input
-            value={q}
-            onChange={(e) => {
-              setQ(e.target.value);
-              setPage(1);
-            }}
-            placeholder="Search registration, fleet code, model..."
-            style={{ paddingLeft: "2.25rem" }}
-          />
-        </div>
-        <select value={category} onChange={(e) => { setCategory(e.target.value); setPage(1); }} className="w-auto">
-          <option value="">All categories</option>
-          <option value="car">Car</option>
-          <option value="two_wheeler">Two-wheeler</option>
-        </select>
-        <select value={status} onChange={(e) => { setStatus(e.target.value); setPage(1); }} className="w-auto">
-          <option value="">All statuses</option>
-          <option value="available">Available</option>
-          <option value="temporarily_unavailable">Temporarily unavailable</option>
-          <option value="inspection_required">Inspection required</option>
-          <option value="under_maintenance">Under maintenance</option>
-          <option value="compliance_restricted">Compliance restricted</option>
-          <option value="retired">Retired</option>
-        </select>
-        <select value={compliance} onChange={(e) => { setCompliance(e.target.value); setPage(1); }} className="w-auto">
-          <option value="">All compliance</option>
-          <option value="compliant">Compliant</option>
-          <option value="expiring_soon">Expiring soon</option>
-          <option value="expired">Expired</option>
-          <option value="incomplete">Incomplete</option>
-        </select>
-      </div>
-
-      {canManage && selectedIds.size > 0 && (
-        <div className="panel py-2.5 px-3 flex flex-wrap items-center justify-between gap-2">
-          <span className="text-sm font-medium">{selectedIds.size} selected</span>
-          <div className="flex flex-wrap gap-2">
-            <button type="button" className="btn-secondary text-xs" disabled={busy} onClick={() => void handleBulkStatus("available")}>
-              Mark available
-            </button>
-            <button type="button" className="btn-secondary text-xs" disabled={busy} onClick={() => void handleBulkStatus("under_maintenance")}>
-              Mark maintenance
-            </button>
-            <button type="button" className="btn-secondary text-xs" disabled={busy} onClick={() => setSelectedIds(new Set())}>
-              Clear
-            </button>
-          </div>
-        </div>
-      )}
-
-      <div className="panel p-0 overflow-x-auto">
-        <table className="w-full text-sm border-collapse">
-          <thead>
-            <tr className="border-b border-[var(--border)] text-left text-xs uppercase text-muted">
-              <th className="p-3 w-9">
-                <IndeterminateCheckbox
-                  checked={allOnPageSelected}
-                  indeterminate={someOnPageSelected}
-                  label="Select all vehicles"
-                  onChange={(checked) => {
-                    if (checked) setSelectedIds(new Set(items.map((i) => i.id)));
-                    else setSelectedIds(new Set());
-                  }}
-                />
-              </th>
-              <th className="p-3">
-                <SortableHeader label="Fleet / Reg" active={sortBy === "fleet_code"} direction={sortDir} onSort={() => toggleSort("fleet_code")} />
-              </th>
-              <th className="p-3">Vehicle</th>
-              <th className="p-3">
-                <SortableHeader label="Status" active={sortBy === "operational_status"} direction={sortDir} onSort={() => toggleSort("operational_status")} />
-              </th>
-              <th className="p-3">Compliance</th>
-              <th className="p-3">
-                <SortableHeader label="Odometer" active={sortBy === "odometer_km"} direction={sortDir} onSort={() => toggleSort("odometer_km")} />
-              </th>
-              <th className="p-3">Custodian</th>
-            </tr>
-          </thead>
-          <tbody>
-            {loading && (
-              <tr>
-                <td colSpan={7} className="p-6 text-center text-muted">Loading fleet…</td>
-              </tr>
-            )}
-            {!loading && items.length === 0 && (
-              <tr>
-                <td colSpan={7} className="p-6 text-center text-muted">No matching vehicles.</td>
-              </tr>
-            )}
-            {!loading &&
-              items.map((v) => (
-                <tr
-                  key={v.id}
-                  className="border-b border-[var(--border)] last:border-0 hover:bg-[var(--surface-hover)] cursor-pointer"
-                  onClick={() => void openDetail(v.id)}
-                >
-                  <td className="p-3" onClick={(e) => e.stopPropagation()}>
-                    <IndeterminateCheckbox
-                      checked={selectedIds.has(v.id)}
-                      label={`Select ${v.fleet_code}`}
-                      onChange={(checked) => {
-                        const next = new Set(selectedIds);
-                        if (checked) next.add(v.id);
-                        else next.delete(v.id);
-                        setSelectedIds(next);
-                      }}
-                    />
-                  </td>
-                  <td className="p-3">
-                    <div className="font-medium">{v.fleet_code}</div>
-                    <div className="text-xs text-muted">{v.registration_number}</div>
-                  </td>
-                  <td className="p-3">
-                    <div>{v.manufacturer} {v.model}</div>
-                    <div className="text-xs text-muted">
-                      {v.vehicle_category.replace("_", " ")} · {v.transmission}
-                      {v.dual_control ? " · Dual control" : ""}
-                    </div>
-                  </td>
-                  <td className="p-3">
-                    <span className={`badge ${v.operational_status === "available" ? "badge-success" : "badge-warning"}`}>
-                      {v.operational_status.replaceAll("_", " ")}
-                    </span>
-                  </td>
-                  <td className="p-3">
-                    <span className={`badge ${v.compliance_status === "compliant" ? "badge-success" : "badge-warning"}`}>
-                      {v.compliance_status.replaceAll("_", " ")}
-                    </span>
-                  </td>
-                  <td className="p-3">{v.odometer_km.toLocaleString("en-IN")} km</td>
-                  <td className="p-3 text-xs text-muted">
-                    {v.custodians[0]?.name || "Unassigned"}
-                  </td>
-                </tr>
-              ))}
-          </tbody>
-        </table>
-      </div>
+      <DataTable<VehicleRow>
+        rows={table.rows}
+        rowKey={(v) => v.id}
+        columns={[
+          {
+            key: "fleet_code",
+            header: "Fleet / Reg",
+            sortKey: "fleet_code",
+            cell: (v) => (
+              <div>
+                <div className="font-medium">{v.fleet_code}</div>
+                <div className="text-xs text-muted">{v.registration_number}</div>
+              </div>
+            ),
+          },
+          {
+            key: "vehicle",
+            header: "Vehicle",
+            cell: (v) => (
+              <div>
+                <div>{v.manufacturer} {v.model}</div>
+                <div className="text-xs text-muted">
+                  {v.vehicle_category.replace("_", " ")} · {v.transmission}
+                  {v.dual_control ? " · Dual control" : ""}
+                </div>
+              </div>
+            ),
+          },
+          {
+            key: "status",
+            header: "Status",
+            sortKey: "operational_status",
+            cell: (v) => <StatusBadge status={v.operational_status} />,
+          },
+          {
+            key: "compliance",
+            header: "Compliance",
+            cell: (v) => <StatusBadge status={v.compliance_status} />,
+          },
+          {
+            key: "odometer",
+            header: "Odometer",
+            sortKey: "odometer_km",
+            cell: (v) => `${v.odometer_km.toLocaleString("en-IN")} km`,
+          },
+          {
+            key: "custodian",
+            header: "Custodian",
+            cell: (v) => <span className="text-xs text-muted">{v.custodians[0]?.name || "Unassigned"}</span>,
+          },
+        ] satisfies DataColumn<VehicleRow>[]}
+        total={table.total}
+        page={table.page}
+        pageSize={table.pageSize}
+        loading={table.loading}
+        error={table.error}
+        search={table.searchInput}
+        onSearchChange={table.setSearchInput}
+        searchPlaceholder="Search registration, fleet code, model..."
+        sortBy={table.sortBy}
+        sortDir={table.sortDir}
+        onSort={table.toggleSort}
+        onPageChange={table.setPage}
+        onPageSizeChange={table.setPageSize}
+        onRefresh={table.refresh}
+        onRowClick={(v) => void openDetail(v.id)}
+        selectable={canManage}
+        selectedIds={selectedIds}
+        onSelectionChange={setSelectedIds}
+        bulkActions={
+          canManage ? (
+            <>
+              <button type="button" className="btn-secondary text-xs" disabled={busy} onClick={() => void handleBulkStatus("available")}>
+                Mark available
+              </button>
+              <button type="button" className="btn-secondary text-xs" disabled={busy} onClick={() => void handleBulkStatus("under_maintenance")}>
+                Mark maintenance
+              </button>
+            </>
+          ) : undefined
+        }
+        emptyTitle="No matching vehicles."
+        filters={
+          <>
+            <select
+              value={table.filters.category || ""}
+              onChange={(e) => table.setFilter("category", e.target.value)}
+              className="w-auto"
+              aria-label="Filter by category"
+            >
+              <option value="">All categories</option>
+              <option value="car">Car</option>
+              <option value="two_wheeler">Two-wheeler</option>
+            </select>
+            <select
+              value={table.filters.status || ""}
+              onChange={(e) => table.setFilter("status", e.target.value)}
+              className="w-auto"
+              aria-label="Filter by status"
+            >
+              <option value="">All statuses</option>
+              <option value="available">Available</option>
+              <option value="temporarily_unavailable">Temporarily unavailable</option>
+              <option value="inspection_required">Inspection required</option>
+              <option value="under_maintenance">Under maintenance</option>
+              <option value="compliance_restricted">Compliance restricted</option>
+              <option value="retired">Retired</option>
+            </select>
+            <select
+              value={table.filters.compliance_status || ""}
+              onChange={(e) => table.setFilter("compliance_status", e.target.value)}
+              className="w-auto"
+              aria-label="Filter by compliance"
+            >
+              <option value="">All compliance</option>
+              <option value="compliant">Compliant</option>
+              <option value="expiring_soon">Expiring soon</option>
+              <option value="expired">Expired</option>
+              <option value="incomplete">Incomplete</option>
+            </select>
+          </>
+        }
+      />
 
       <Drawer open={showAdd} onClose={() => setShowAdd(false)} title="Add vehicle">
         <form onSubmit={submitAdd} className="grid gap-3">

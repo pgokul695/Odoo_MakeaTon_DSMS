@@ -6,6 +6,8 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
+from app.core.pagination import paginate_scalars, resolve_sort
+
 from app.core.permissions import Actor, Manager, Member
 from app.core.security import audit, require
 from app.db.models import Course, CourseActivityRequirement, ResourceDomainEvent
@@ -148,6 +150,41 @@ def list_courses(
         stmt = stmt.filter_by(active=True)
     rows = db.scalars(stmt.order_by(Course.base_price_paise.asc())).all()
     return {"items": [serialize_course(db, c) for c in rows]}
+
+
+@router.get("/paged")
+def list_courses_paged(
+    db: DB,
+    m: Member,
+    q: str = Query("", max_length=120),
+    category: str = Query("all"),
+    include_inactive: bool = Query(False),
+    sort_by: Literal["name", "price", "lessons"] = Query("price"),
+    sort_dir: Literal["asc", "desc"] = Query("asc"),
+    page: int = Query(1, ge=1),
+    page_size: int = Query(25, ge=1, le=100),
+):
+    stmt = select(Course).filter_by(school_id=m.school_id)
+    if not include_inactive:
+        stmt = stmt.filter_by(active=True)
+    if category != "all":
+        stmt = stmt.filter_by(vehicle_category=category)
+    if q.strip():
+        pat = f"%{q.strip()}%"
+        stmt = stmt.filter((Course.name.ilike(pat)) | (Course.code.ilike(pat)))
+    p_col, s_col = resolve_sort(
+        sort_by,
+        sort_dir,
+        {
+            "name": Course.name,
+            "price": Course.base_price_paise,
+            "lessons": Course.practical_lesson_count,
+        },
+        "price",
+        Course.id,
+    )
+    rows, meta = paginate_scalars(db, stmt.order_by(p_col, s_col), page=page, page_size=page_size)
+    return {"items": [serialize_course(db, c) for c in rows], **meta}
 
 
 @router.post("", status_code=201)

@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
+from app.core.pagination import paginate_scalars, resolve_sort
 from app.core.permissions import Actor, Member, member, roles
 from app.core.security import audit, now, require
 from app.db.models import (
@@ -233,7 +234,9 @@ def list_enquiries(
     assigned_member_id: UUID | None = Query(None),
     overdue_only: bool = Query(False),
     page: int = Query(1, ge=1),
-    page_size: int = Query(20, ge=1, le=100),
+    page_size: int = Query(25, ge=1, le=500),
+    sort_by: str = Query("updated"),
+    sort_dir: str = Query("desc"),
 ):
     privileged = _require_crm_access(db, m)
     stmt = select(Enquiry).filter(Enquiry.school_id == m.school_id)
@@ -267,16 +270,22 @@ def list_enquiries(
             Enquiry.status.notin_(["CONVERTED", "NOT_INTERESTED", "CLOSED"]),
         )
 
-    total = int(db.scalar(select(func.count()).select_from(stmt.subquery())) or 0)
-    rows = db.scalars(
-        stmt.order_by(Enquiry.updated.desc())
-        .offset((page - 1) * page_size)
-        .limit(page_size)
-    ).all()
+    p_col, s_col = resolve_sort(
+        sort_by,
+        sort_dir,
+        {
+            "updated": Enquiry.updated,
+            "created": Enquiry.created,
+            "name": Enquiry.name,
+            "status": Enquiry.status,
+            "next_followup_at": Enquiry.next_followup_at,
+        },
+        "updated",
+        Enquiry.id,
+    )
+    rows, meta = paginate_scalars(db, stmt.order_by(p_col, s_col), page=page, page_size=page_size)
     return {
-        "total": total,
-        "page": page,
-        "page_size": page_size,
+        **meta,
         "items": [
             {
                 "id": str(e.id),

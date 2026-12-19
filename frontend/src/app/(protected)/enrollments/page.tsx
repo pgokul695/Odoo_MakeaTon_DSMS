@@ -3,8 +3,11 @@ import { useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { CheckCircle2, Plus } from "lucide-react";
 import { useWorkspace } from "../../../components/WorkspaceContext";
+import { DataTable } from "../../../components/ui/DataTable";
 import { Drawer } from "../../../components/ui/Drawer";
+import { StatusBadge } from "../../../components/ui/StatusBadge";
 import { LearnerSummary, api } from "../../../lib/api";
+import { useServerTable } from "../../../lib/useServerTable";
 
 type EnrollmentRow = {
   id: string;
@@ -62,7 +65,13 @@ export default function EnrollmentsPage() {
   const searchParams = useSearchParams();
   const { workspace } = useWorkspace();
   const school = workspace?.active_school;
-  const [items, setItems] = useState<EnrollmentRow[] | null>(null);
+  const table = useServerTable<EnrollmentRow>({
+    endpoint: school ? `/schools/${school.id}/enrollments/paged` : null,
+    schoolId: school?.id,
+    defaultSortBy: "created",
+    defaultSortDir: "desc",
+    initialFilters: { status: "all" },
+  });
   const [detail, setDetail] = useState<EnrollmentDetail | null>(null);
   const [learners, setLearners] = useState<LearnerSummary[]>([]);
   const [courses, setCourses] = useState<CourseOpt[]>([]);
@@ -72,18 +81,6 @@ export default function EnrollmentsPage() {
 
   const canApprove = school?.permissions.includes("enrollments.approve");
   const selectedParam = searchParams.get("selected");
-
-  const loadList = useCallback(async () => {
-    if (!school) return;
-    try {
-      const res = await api<{ items: EnrollmentRow[] }>(
-        `/schools/${school.id}/enrollments`,
-      );
-      setItems(res.items);
-    } catch (e) {
-      setError((e as Error).message);
-    }
-  }, [school]);
 
   const openDetail = useCallback(
     async (id: string) => {
@@ -104,14 +101,12 @@ export default function EnrollmentsPage() {
     if (!school) return;
     let alive = true;
     Promise.all([
-      api<{ items: EnrollmentRow[] }>(`/schools/${school.id}/enrollments`),
-      api<LearnerSummary[]>(`/schools/${school.id}/learners`),
-      api<{ items: CourseOpt[] }>(`/schools/${school.id}/courses`),
+      api<{ items: LearnerSummary[] }>(`/schools/${school.id}/learners/paged?page=1&page_size=50`),
+      api<{ items: CourseOpt[] }>(`/schools/${school.id}/courses/paged?page=1&page_size=50`),
     ])
-      .then(([eRes, lRes, cRes]) => {
+      .then(([lRes, cRes]) => {
         if (!alive) return;
-        setItems(eRes.items);
-        setLearners(lRes);
+        setLearners(lRes.items);
         setCourses(cRes.items);
       })
       .catch((e) => alive && setError((e as Error).message));
@@ -144,7 +139,7 @@ export default function EnrollmentsPage() {
         pickup_address: String(fd.get("pickup_address") || "") || null,
       });
       setCreating(false);
-      await loadList();
+      table.refresh();
       await openDetail(res.id);
     } catch (err) {
       setError((err as Error).message);
@@ -165,7 +160,7 @@ export default function EnrollmentsPage() {
         accepted_terms: fd.get("accepted_terms") === "on",
       });
       await openDetail(detail.id);
-      await loadList();
+      table.refresh();
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -184,7 +179,7 @@ export default function EnrollmentsPage() {
         "PATCH",
       );
       await openDetail(detail.id);
-      await loadList();
+      table.refresh();
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -216,37 +211,71 @@ export default function EnrollmentsPage() {
 
       {error && <p role="alert">{error}</p>}
 
-      <section className="panel">
-        {items === null ? (
-          <p className="text-sm text-muted">Loading enrollments…</p>
-        ) : items.length === 0 ? (
-          <p className="text-sm text-muted">No enrollments found.</p>
-        ) : (
-          items.map((item) => (
-            <div key={item.id} className="row first:border-t-0 first:mt-0">
-              <div className="flex-1 min-w-44">
-                <div className="flex items-center gap-2">
-                  <strong>{item.learner_name}</strong>
-                  <span className="text-xs text-[var(--faint-foreground)]">
-                    {item.enrollment_code}
-                  </span>
-                </div>
-                <p className="text-sm text-muted">
-                  {item.course_name} · {formatInr(item.agreed_price_paise)}
-                </p>
+      <DataTable
+        rows={table.rows}
+        rowKey={(r) => r.id}
+        total={table.total}
+        page={table.page}
+        pageSize={table.pageSize}
+        onPageChange={table.setPage}
+        onPageSizeChange={table.setPageSize}
+        search={table.searchInput}
+        onSearchChange={table.setSearchInput}
+        searchPlaceholder="Search learner or enrollment code…"
+        sortBy={table.sortBy}
+        sortDir={table.sortDir}
+        onSort={table.toggleSort}
+        loading={table.loading}
+        error={table.error}
+        onRetry={table.refresh}
+        onRefresh={table.refresh}
+        onRowClick={(r) => openDetail(r.id)}
+        filters={
+          <select
+            aria-label="Enrollment status"
+            value={table.filters.status ?? "all"}
+            onChange={(e) => table.setFilter("status", e.target.value)}
+            className="w-auto min-h-10 text-sm"
+          >
+            <option value="all">All statuses</option>
+            <option value="ACTIVE">Active</option>
+            <option value="PENDING_APPROVAL">Pending approval</option>
+            <option value="COMPLETED">Completed</option>
+            <option value="CANCELLED">Cancelled</option>
+          </select>
+        }
+        columns={[
+          {
+            key: "learner",
+            header: "Learner",
+            sortKey: "learner",
+            hideable: false,
+            cell: (r) => (
+              <div>
+                <div className="font-medium">{r.learner_name}</div>
+                <div className="text-xs text-muted">{r.enrollment_code}</div>
               </div>
-              <span className="badge">{item.status.replaceAll("_", " ")}</span>
-              <button
-                type="button"
-                className="action min-h-10 px-3"
-                onClick={() => openDetail(item.id)}
-              >
-                Open
-              </button>
-            </div>
-          ))
-        )}
-      </section>
+            ),
+          },
+          {
+            key: "course",
+            header: "Course",
+            cell: (r) => r.course_name || "—",
+          },
+          {
+            key: "fee",
+            header: "Agreed fee",
+            sortKey: "agreed_price",
+            cell: (r) => formatInr(r.agreed_price_paise),
+          },
+          {
+            key: "status",
+            header: "Status",
+            sortKey: "status",
+            cell: (r) => <StatusBadge status={r.status} />,
+          },
+        ]}
+      />
 
       <Drawer
         open={creating}

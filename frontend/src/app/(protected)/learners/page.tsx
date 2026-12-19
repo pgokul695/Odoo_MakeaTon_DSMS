@@ -3,8 +3,28 @@ import { useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { FileUp, UserCheck } from "lucide-react";
 import { useWorkspace } from "../../../components/WorkspaceContext";
+import { DataTable } from "../../../components/ui/DataTable";
 import { Drawer } from "../../../components/ui/Drawer";
-import { LearnerSummary, Member, api } from "../../../lib/api";
+import { StatusBadge } from "../../../components/ui/StatusBadge";
+import { Member, api } from "../../../lib/api";
+import { useServerTable } from "../../../lib/useServerTable";
+
+type LearnerDirectoryRow = {
+  id: string;
+  name: string;
+  email: string | null;
+  phone: string | null;
+  course_name: string | null;
+  training_category: string | null;
+  instructor_id: string | null;
+  instructor_name: string | null;
+  completed_lessons: number;
+  enrollment_status: string;
+  outstanding_paise: number;
+  payment_status: string;
+  joined_at: string;
+  can_edit: boolean;
+};
 
 type LearnerProfile = {
   id: string;
@@ -50,7 +70,13 @@ export default function LearnersPage() {
   const searchParams = useSearchParams();
   const { workspace } = useWorkspace();
   const school = workspace?.active_school;
-  const [learners, setLearners] = useState<LearnerSummary[] | null>(null);
+  const table = useServerTable<LearnerDirectoryRow>({
+    endpoint: school ? `/schools/${school.id}/learners/paged` : null,
+    schoolId: school?.id,
+    defaultSortBy: "name",
+    defaultSortDir: "asc",
+    initialFilters: { status: "all", instructor_id: "all" },
+  });
   const [profile, setProfile] = useState<LearnerProfile | null>(null);
   const [guardians, setGuardians] = useState<GuardianRow[]>([]);
   const [docs, setDocs] = useState<DocRow[]>([]);
@@ -96,28 +122,20 @@ export default function LearnersPage() {
   useEffect(() => {
     if (!school) return;
     let alive = true;
-    api<LearnerSummary[]>(`/schools/${school.id}/learners`)
-      .then((rows) => {
-        if (!alive) return;
-        setLearners(rows);
-        if (selectedParam && rows.some((r) => r.id === selectedParam)) {
-          openDrawer(selectedParam, school.id);
-        }
-      })
-      .catch((e) => alive && setError((e as Error).message));
+    const t = selectedParam
+      ? setTimeout(() => {
+          if (alive) void openDrawer(selectedParam, school.id);
+        }, 0)
+      : undefined;
 
     if (school.permissions.includes("instructors.read")) {
-      api<InstructorOpt[]>(`/schools/${school.id}/instructors`)
-        .then((rows) => alive && setInstructors(rows))
+      api<{ items: InstructorOpt[] }>(`/schools/${school.id}/instructors/paged?page=1&page_size=50`)
+        .then((res) => alive && setInstructors(res.items))
         .catch(() => {});
     }
     if (school.permissions.includes("members.manage")) {
-      api<Member[]>(`/schools/${school.id}/members`)
-        .then(
-          (rows) =>
-            alive &&
-            setParentCandidates(rows.filter((m) => m.roles.includes("parent"))),
-        )
+      api<{ items: Member[] }>(`/schools/${school.id}/members/paged?role=parent&page=1&page_size=50`)
+        .then((res) => alive && setParentCandidates(res.items))
         .catch(() => {});
     }
     return () => {
@@ -152,10 +170,7 @@ export default function LearnersPage() {
         },
         "PATCH",
       );
-      const updated = await api<LearnerSummary[]>(
-        `/schools/${school.id}/learners`,
-      );
-      setLearners(updated);
+      table.refresh();
       await openDrawer(profile.id, school.id);
     } catch (err) {
       setError((err as Error).message);
@@ -254,42 +269,134 @@ export default function LearnersPage() {
 
   return (
     <div className="grid gap-5">
-      <div>
-        <h1>Learners</h1>
-        <p className="text-sm text-muted mt-1">
-          Permitted learner profiles, guardians, and documents at {school.name}
-        </p>
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1>Learners</h1>
+          <p className="text-sm text-muted mt-1">
+            {table.total} learner{table.total === 1 ? "" : "s"} at {school.name}
+          </p>
+        </div>
       </div>
 
       {error && <p role="alert">{error}</p>}
 
-      <section className="panel">
-        {learners === null ? (
-          <p className="text-sm text-muted">Loading learners…</p>
-        ) : learners.length === 0 ? (
-          <p className="text-sm text-muted">
-            No learner profiles are currently assigned or linked to your account.
-          </p>
-        ) : (
-          learners.map((l) => (
-            <div key={l.id} className="row first:border-t-0 first:mt-0">
-              <div className="flex-1 min-w-44">
-                <strong>{l.name}</strong>
-                {l.name !== l.account_name && (
-                  <p className="text-xs text-muted">Account: {l.account_name}</p>
+      <DataTable
+        rows={table.rows}
+        rowKey={(r) => r.id}
+        total={table.total}
+        page={table.page}
+        pageSize={table.pageSize}
+        onPageChange={table.setPage}
+        onPageSizeChange={table.setPageSize}
+        search={table.searchInput}
+        onSearchChange={table.setSearchInput}
+        searchPlaceholder="Search name, phone, or email…"
+        sortBy={table.sortBy}
+        sortDir={table.sortDir}
+        onSort={table.toggleSort}
+        loading={table.loading}
+        error={table.error}
+        onRetry={table.refresh}
+        onRefresh={table.refresh}
+        onRowClick={(r) => openDrawer(r.id, school.id)}
+        filters={
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              aria-label="Enrollment status filter"
+              value={table.filters.status ?? "all"}
+              onChange={(e) => table.setFilter("status", e.target.value)}
+              className="w-auto min-h-10 text-sm"
+            >
+              <option value="all">All enrollments</option>
+              <option value="ACTIVE">Active</option>
+              <option value="COMPLETED">Completed</option>
+              <option value="NONE">Not enrolled</option>
+            </select>
+            {instructors.length > 0 && (
+              <select
+                aria-label="Instructor filter"
+                value={table.filters.instructor_id ?? "all"}
+                onChange={(e) => table.setFilter("instructor_id", e.target.value)}
+                className="w-auto min-h-10 text-sm"
+              >
+                <option value="all">All instructors</option>
+                {instructors.map((inst) => (
+                  <option key={inst.id} value={inst.id}>
+                    {inst.name}
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
+        }
+        emptyAction={
+          (table.debouncedSearch || table.filters.status !== "all" || table.filters.instructor_id !== "all") ? (
+            <button type="button" className="btn-secondary text-xs" onClick={table.resetFilters}>
+              Clear filters
+            </button>
+          ) : undefined
+        }
+        columns={[
+          {
+            key: "name",
+            header: "Learner",
+            sortKey: "name",
+            hideable: false,
+            cell: (r) => (
+              <div>
+                <div className="font-medium">{r.name}</div>
+                {(r.phone || r.email) && (
+                  <div className="text-xs text-muted">{r.phone || r.email}</div>
                 )}
               </div>
-              <button
-                type="button"
-                className="action min-h-11 px-3"
-                onClick={() => openDrawer(l.id, school.id)}
-              >
-                Open workspace
-              </button>
-            </div>
-          ))
-        )}
-      </section>
+            ),
+          },
+          {
+            key: "course",
+            header: "Course",
+            cell: (r) => r.course_name || <span className="text-muted">—</span>,
+          },
+          {
+            key: "instructor",
+            header: "Instructor",
+            cell: (r) => r.instructor_name || <span className="text-muted">Unassigned</span>,
+          },
+          {
+            key: "lessons",
+            header: "Lessons",
+            cell: (r) => r.completed_lessons,
+          },
+          {
+            key: "enrollment_status",
+            header: "Enrollment",
+            sortKey: "status",
+            cell: (r) => <StatusBadge status={r.enrollment_status} />,
+          },
+          {
+            key: "payment_status",
+            header: "Payment",
+            cell: (r) =>
+              r.outstanding_paise > 0 ? (
+                <StatusBadge
+                  status="PENDING"
+                  label={`₹${Math.round(r.outstanding_paise / 100).toLocaleString("en-IN")} due`}
+                />
+              ) : (
+                <StatusBadge status={r.payment_status} />
+              ),
+          },
+          {
+            key: "joined",
+            header: "Joined",
+            sortKey: "joined",
+            cell: (r) => (
+              <span className="text-xs text-muted">
+                {new Date(r.joined_at).toLocaleDateString()}
+              </span>
+            ),
+          },
+        ]}
+      />
 
       <Drawer
         open={Boolean(profile)}

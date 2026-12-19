@@ -2,8 +2,11 @@
 import { useCallback, useEffect, useState } from "react";
 import { Copy, Plus } from "lucide-react";
 import { useWorkspace } from "../../../components/WorkspaceContext";
+import { DataTable } from "../../../components/ui/DataTable";
 import { Drawer } from "../../../components/ui/Drawer";
+import { StatusBadge } from "../../../components/ui/StatusBadge";
 import { api } from "../../../lib/api";
+import { useServerTable } from "../../../lib/useServerTable";
 
 type ReferralItem = {
   id: string;
@@ -27,7 +30,12 @@ type ReferralStats = {
 export default function ReferralsPage() {
   const { workspace } = useWorkspace();
   const school = workspace?.active_school;
-  const [items, setItems] = useState<ReferralItem[] | null>(null);
+  const table = useServerTable<ReferralItem>({
+    endpoint: school ? `/schools/${school.id}/referrals/paged` : null,
+    schoolId: school?.id,
+    defaultSortBy: "created",
+    defaultSortDir: "desc",
+  });
   const [stats, setStats] = useState<ReferralStats | null>(null);
   const [creating, setCreating] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -37,30 +45,20 @@ export default function ReferralsPage() {
   const load = useCallback(async () => {
     if (!school) return;
     setError("");
+    table.refresh();
     try {
-      const [listRes, statsRes] = await Promise.all([
-        api<{ items: ReferralItem[] }>(`/schools/${school.id}/referrals`),
-        api<ReferralStats>(`/schools/${school.id}/referrals/stats`),
-      ]);
-      setItems(listRes.items);
+      const statsRes = await api<ReferralStats>(`/schools/${school.id}/referrals/stats`);
       setStats(statsRes);
     } catch (e) {
       setError((e as Error).message);
     }
-  }, [school]);
+  }, [school, table]);
 
   useEffect(() => {
     if (!school) return;
     let alive = true;
-    Promise.all([
-      api<{ items: ReferralItem[] }>(`/schools/${school.id}/referrals`),
-      api<ReferralStats>(`/schools/${school.id}/referrals/stats`),
-    ])
-      .then(([listRes, statsRes]) => {
-        if (!alive) return;
-        setItems(listRes.items);
-        setStats(statsRes);
-      })
+    api<ReferralStats>(`/schools/${school.id}/referrals/stats`)
+      .then((statsRes) => alive && setStats(statsRes))
       .catch((e) => alive && setError((e as Error).message));
     return () => {
       alive = false;
@@ -157,54 +155,80 @@ export default function ReferralsPage() {
         </div>
       )}
 
-      <section className="panel">
-        {items === null ? (
-          <p className="text-sm text-muted">Loading referral codes…</p>
-        ) : items.length === 0 ? (
-          <p className="text-sm text-muted">No referral codes created yet.</p>
-        ) : (
-          items.map((item) => (
-            <div key={item.id} className="row first:border-t-0 first:mt-0">
-              <div className="flex-1 min-w-44">
-                <div className="flex items-center gap-2">
-                  <strong>{item.code}</strong>
-                  <span className={item.active ? "badge" : "badge off"}>
-                    {item.active ? "Active" : "Inactive"}
-                  </span>
-                </div>
-                <p className="text-sm text-muted">
-                  {item.label} · {item.owner_name} ({item.source_type})
-                </p>
+      <DataTable
+        rows={table.rows}
+        rowKey={(r) => r.id}
+        total={table.total}
+        page={table.page}
+        pageSize={table.pageSize}
+        onPageChange={table.setPage}
+        onPageSizeChange={table.setPageSize}
+        search={table.searchInput}
+        onSearchChange={table.setSearchInput}
+        searchPlaceholder="Search referral code, label, or owner…"
+        sortBy={table.sortBy}
+        sortDir={table.sortDir}
+        onSort={table.toggleSort}
+        loading={table.loading}
+        error={table.error}
+        onRetry={table.refresh}
+        onRefresh={table.refresh}
+        columns={[
+          {
+            key: "code",
+            header: "Code",
+            sortKey: "code",
+            hideable: false,
+            cell: (r) => <span className="font-semibold">{r.code}</span>,
+          },
+          {
+            key: "label",
+            header: "Label",
+            sortKey: "label",
+            cell: (r) => (
+              <div>
+                <div>{r.label}</div>
+                <div className="text-xs text-muted">{r.owner_name} ({r.source_type})</div>
               </div>
-              <div className="text-sm text-muted">
-                {item.converted_enrollments} / {item.attributed_enquiries}{" "}
-                converted ({Math.round(item.conversion_rate * 100)}%)
+            ),
+          },
+          {
+            key: "status",
+            header: "Status",
+            cell: (r) => <StatusBadge status={r.active ? "ACTIVE" : "INACTIVE"} />,
+          },
+          {
+            key: "actions",
+            header: "",
+            hideable: false,
+            cell: (r) => (
+              <div className="flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  className="btn-secondary text-xs"
+                  onClick={() => {
+                    const link = `${location.origin}/register?school=${school.slug}&ref=${r.code}`;
+                    navigator.clipboard?.writeText(link).catch(() => {});
+                    setCopiedId(r.id);
+                    setTimeout(() => setCopiedId(null), 2000);
+                  }}
+                >
+                  <Copy size={13} aria-hidden />
+                  {copiedId === r.id ? "Copied" : "Copy link"}
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  className="btn-quiet text-xs"
+                  onClick={() => toggleActive(r)}
+                >
+                  {r.active ? "Disable" : "Enable"}
+                </button>
               </div>
-              <button
-                type="button"
-                className="action flex items-center gap-1.5 min-h-10 px-2"
-                onClick={() => {
-                  const link = `${location.origin}/register?school=${school.slug}&ref=${item.code}`;
-                  navigator.clipboard?.writeText(link).catch(() => {});
-                  setCopiedId(item.id);
-                  setTimeout(() => setCopiedId(null), 2000);
-                }}
-              >
-                <Copy size={14} aria-hidden />
-                {copiedId === item.id ? "Copied" : "Copy link"}
-              </button>
-              <button
-                type="button"
-                disabled={busy}
-                className="action min-h-10 px-2"
-                onClick={() => toggleActive(item)}
-              >
-                {item.active ? "Disable" : "Enable"}
-              </button>
-            </div>
-          ))
-        )}
-      </section>
+            ),
+          },
+        ]}
+      />
 
       <Drawer
         open={creating}
