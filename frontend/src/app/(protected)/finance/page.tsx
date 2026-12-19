@@ -7,6 +7,10 @@ import { DataTable, type DataColumn } from "../../../components/ui/DataTable";
 import { Drawer } from "../../../components/ui/Drawer";
 import { StatusBadge } from "../../../components/ui/StatusBadge";
 import { api } from "../../../lib/api";
+import {
+  openRazorpayCheckout,
+  RazorpayCheckoutCancelledError,
+} from "../../../lib/razorpay";
 import { useServerTable } from "../../../lib/useServerTable";
 
 type InvoiceItem = {
@@ -191,18 +195,26 @@ export default function FinancePage() {
     if (!school) return;
     setBusy(true);
     setError("");
+    setFeedback("");
     try {
-      const ord = await api<{
-        attempt_id: string;
-        order_id: string;
-        amount_paise: number;
-        key_id: string | null;
-      }>(`/schools/${school.id}/invoices/${inv.id}/razorpay-order`, {
-        amount_paise: inv.outstanding_paise,
+      const res = await openRazorpayCheckout({
+        schoolId: school.id,
+        invoiceId: inv.id,
+        amountPaise: inv.outstanding_paise,
+        invoiceNumber: inv.invoice_number,
+        schoolName: school.name,
+        learnerName: inv.learner_name,
       });
-      setFeedback(`Razorpay order ${ord.order_id} created (${fmtInr(ord.amount_paise)}).`);
+      setFeedback(
+        `Payment verified (${res.receipt_number}, ${fmtInr(res.allocated_paise)}).`,
+      );
+      await Promise.all([load(), openInvoice(inv.id)]);
     } catch (err) {
-      setError((err as Error).message);
+      if (err instanceof RazorpayCheckoutCancelledError) {
+        setFeedback("Razorpay checkout cancelled.");
+      } else {
+        setError((err as Error).message);
+      }
     } finally {
       setBusy(false);
     }

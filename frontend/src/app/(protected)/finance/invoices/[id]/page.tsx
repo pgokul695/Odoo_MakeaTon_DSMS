@@ -3,13 +3,17 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
-import { IndianRupee, Receipt } from "lucide-react";
+import { CreditCard, IndianRupee, Receipt } from "lucide-react";
 import { useWorkspace } from "../../../../../components/WorkspaceContext";
 import { Dialog } from "../../../../../components/ui/Dialog";
 import { FormField } from "../../../../../components/ui/FormLayout";
 import { RecordWorkspace } from "../../../../../components/ui/RecordWorkspace";
 import { StatusBadge } from "../../../../../components/ui/StatusBadge";
 import { api } from "../../../../../lib/api";
+import {
+  openRazorpayCheckout,
+  RazorpayCheckoutCancelledError,
+} from "../../../../../lib/razorpay";
 
 type InvoiceDetail = {
   invoice: {
@@ -59,6 +63,7 @@ export default function InvoiceWorkspacePage() {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
   const [showPayDlg, setShowPayDlg] = useState(false);
 
   const load = useCallback(async () => {
@@ -107,10 +112,40 @@ export default function InvoiceWorkspacePage() {
     }
   }
 
+  async function payWithRazorpay() {
+    if (!school || !detail) return;
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const res = await openRazorpayCheckout({
+        schoolId: school.id,
+        invoiceId: detail.invoice.id,
+        amountPaise: detail.invoice.outstanding_paise,
+        invoiceNumber: detail.invoice.invoice_number,
+        schoolName: school.name,
+        learnerName: detail.invoice.learner_name,
+      });
+      setNotice(
+        `Payment verified (${res.receipt_number}, ${fmtInr(res.allocated_paise)}).`,
+      );
+      await load();
+    } catch (err) {
+      if (err instanceof RazorpayCheckoutCancelledError) {
+        setNotice("Razorpay checkout cancelled.");
+      } else {
+        setError((err as Error).message);
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
   const inv = detail?.invoice;
 
   return (
     <div className="grid gap-4">
+      {notice && <p className="notice">{notice}</p>}
       <RecordWorkspace
         backHref="/finance"
         backLabel="Finance & invoices"
@@ -126,14 +161,27 @@ export default function InvoiceWorkspacePage() {
             : undefined
         }
         primaryAction={
-          inv && inv.outstanding_paise > 0 && perms.has("finance.collect") ? (
-            <button
-              type="button"
-              className="btn-primary text-xs inline-flex items-center gap-1"
-              onClick={() => setShowPayDlg(true)}
-            >
-              <IndianRupee size={13} /> Record payment
-            </button>
+          inv && inv.outstanding_paise > 0 ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                className="btn-primary text-xs inline-flex items-center gap-1"
+                disabled={busy}
+                onClick={() => void payWithRazorpay()}
+              >
+                <CreditCard size={13} /> Pay online (Razorpay)
+              </button>
+              {perms.has("finance.collect") && (
+                <button
+                  type="button"
+                  className="btn-secondary text-xs inline-flex items-center gap-1"
+                  disabled={busy}
+                  onClick={() => setShowPayDlg(true)}
+                >
+                  <IndianRupee size={13} /> Record payment
+                </button>
+              )}
+            </div>
           ) : undefined
         }
         secondaryActions={

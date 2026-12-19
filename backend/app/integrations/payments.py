@@ -111,6 +111,11 @@ class RazorpayGateway:
         except httpx.HTTPError as exc:
             raise PaymentGatewayError(f"Razorpay connection error: {exc}", 502) from exc
 
+        if resp.status_code == 401:
+            raise PaymentGatewayError(
+                "Razorpay authentication failed (invalid key ID or secret)",
+                status_code=401,
+            )
         if resp.status_code >= 400:
             raise PaymentGatewayError(
                 f"Razorpay API error ({resp.status_code}): {resp.text[:200]}",
