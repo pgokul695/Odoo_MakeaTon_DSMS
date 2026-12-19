@@ -82,6 +82,24 @@ class Change(BaseModel):
     remove: str | None = None
 
 
+def _active_owner_ids(db: DB, sid: UUID) -> set[UUID]:
+    return set(
+        db.scalars(
+            select(Membership.id)
+            .join(
+                Role,
+                (Role.school_id == Membership.school_id)
+                & (Role.member_id == Membership.id),
+            )
+            .filter(
+                Membership.school_id == sid,
+                Membership.active.is_(True),
+                Role.role == "owner",
+            )
+        ).all()
+    )
+
+
 @router.patch("/members/{mid}")
 def change(mid: UUID, data: Change, db: DB, m: Manager, actor: Actor):
     sid = m.school_id
@@ -90,6 +108,18 @@ def change(mid: UUID, data: Change, db: DB, m: Manager, actor: Actor):
     allowed = can_grant(db, m)
     old = roles(db, t)
     require(t.id != m.id and old <= allowed and "office" in allowed)
+    if data.remove == "owner" and "owner" in old:
+        require(
+            len(_active_owner_ids(db, sid) - {t.id}) > 0,
+            409,
+            "Cannot remove the last active owner of this school.",
+        )
+    if data.active is False and "owner" in old:
+        require(
+            len(_active_owner_ids(db, sid) - {t.id}) > 0,
+            409,
+            "Cannot deactivate the last active owner of this school.",
+        )
     if data.add is not None:
         require(data.add in allowed)
         assign(db, t, data.add, actor)
@@ -738,6 +768,9 @@ def bulk_member_status(data: BulkStatusInput, db: DB, m: Manager, actor: Actor):
             failed.append({"id": str(mid), "reason": "Insufficient authority over target roles"})
             continue
         if not data.active and (target_roles & {"owner", "admin"}):
+            if "owner" in target_roles and len(_active_owner_ids(db, sid) - {t.id}) == 0:
+                failed.append({"id": str(mid), "reason": "Cannot deactivate the last active owner"})
+                continue
             remaining = active_admin_ids - {t.id}
             if not remaining:
                 failed.append({"id": str(mid), "reason": "Cannot deactivate the last active administrator"})
@@ -814,6 +847,9 @@ def bulk_member_roles(data: BulkRolesInput, db: DB, m: Manager, actor: Actor):
                 continue
             if len(target_roles) <= 1:
                 failed.append({"id": str(mid), "reason": "Member must retain at least one role"})
+                continue
+            if data.role == "owner" and len(_active_owner_ids(db, sid) - {t.id}) == 0:
+                failed.append({"id": str(mid), "reason": "Cannot remove the last active owner"})
                 continue
             role_row = db.scalar(
                 select(Role).filter_by(school_id=sid, member_id=t.id, role=data.role)

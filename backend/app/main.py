@@ -34,6 +34,7 @@ from app.modules import (
     extensions,
     finance,
     fleet,
+    onboarding,
     garage,
     interest_forms,
     learning,
@@ -87,6 +88,7 @@ for router in [
     licences.router,
     analytics.router,
     reports_bi.router,
+    onboarding.router,
 ]:
     app.include_router(router, prefix="/api/v1")
 

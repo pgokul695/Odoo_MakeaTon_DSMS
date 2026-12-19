@@ -517,6 +517,12 @@ def get_billing_config(school_id: UUID, db: DB, m: Member):
         "installment_policy": cfg.installment_policy or [],
         "supported_offline_methods": cfg.supported_offline_methods or [],
         "financial_timezone": cfg.financial_timezone,
+        "online_payments_enabled": bool(cfg.online_payments_enabled),
+        "online_payments_note": (
+            "Online Razorpay checkout is enabled for this school."
+            if cfg.online_payments_enabled
+            else "Online Razorpay checkout is disabled because FirstGear currently uses a platform-wide Razorpay configuration and this school has no dedicated merchant account configured. Manual/offline payment recording remains available."
+        ),
         "gateway": gw,
     }
 
@@ -1175,6 +1181,11 @@ def create_razorpay_order(
     require(outstanding > 0, 409, "Invoice has no remaining balance")
 
     cfg = _get_or_create_billing_config(db, school_id)
+    require(
+        cfg.online_payments_enabled,
+        409,
+        "Online Razorpay payments are not enabled for this school because no dedicated merchant account is configured. Record manual/offline payments instead.",
+    )
     req_amt = data.amount_paise or outstanding
     require(100 <= req_amt <= outstanding, 422, "Payment amount must be between ₹1 and outstanding balance")
     if not cfg.allow_partial_payments:

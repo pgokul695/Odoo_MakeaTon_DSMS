@@ -419,13 +419,33 @@ function Form({ flow }: { flow: string }) {
       <footer className="mt-6 border-t border-border pt-5 text-center text-sm text-muted grid gap-3">
         {login ? (
           <>
+            <div className="rounded-xl border border-border bg-secondary/50 p-3 text-left grid gap-1.5">
+              <p className="font-medium text-foreground">
+                Running a driving school?
+              </p>
+              <p className="text-xs text-muted">
+                Create a dedicated workspace for your school and branches.
+              </p>
+              <Link
+                href="/register-school"
+                className="btn-secondary mt-1 inline-flex justify-center"
+              >
+                Register your driving school
+              </Link>
+            </div>
             <p>
-              New to FirstGear? <Link href="/register">Create account</Link>
+              Learner or parent? <Link href="/register">Create account with school code</Link>
             </p>
             <Link href="/pending">Resend verification</Link>
           </>
         ) : (
           <Link href="/login">Back to sign in</Link>
+        )}
+        {register && (
+          <p>
+            Opening a new driving school?{" "}
+            <Link href="/register-school">Register your driving school</Link>
+          </p>
         )}
         {pending && (
           <Link href="/register">

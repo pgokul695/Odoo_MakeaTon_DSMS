@@ -36,6 +36,7 @@ from app.db.models import (
     ScheduleOptimizationProposal,
     ScheduledLesson,
     School,
+    SchoolBillingConfig,
     SchoolExtension,
     User,
     Vehicle,
@@ -893,6 +894,14 @@ def seed(db):
         )
         db.add(s)
         db.flush()
+        db.add(
+            SchoolBillingConfig(
+                school_id=s.id,
+                trading_name=s.name,
+                financial_timezone=s.timezone,
+                online_payments_enabled=True,
+            )
+        )
         ids = {}
         for alias, role in [
             ("owner", "owner"),

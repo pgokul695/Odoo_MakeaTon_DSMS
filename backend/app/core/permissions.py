@@ -5,7 +5,7 @@ from fastapi import Depends
 from sqlalchemy import select
 
 from app.core.security import audit, current, require
-from app.db.models import Guardian, Instructor, Learner, Membership, Role, SchoolExtension, User
+from app.db.models import Guardian, Instructor, Learner, Membership, Role, School, SchoolExtension, User
 from app.db.session import DB
 
 Actor = Annotated[User, Depends(current)]
@@ -45,7 +45,14 @@ def member(db, sid, mid):
 
 def membership(school_id: UUID, actor: Actor, db: DB):
     m = db.scalar(
-        select(Membership).filter_by(user_id=actor.id, school_id=school_id, active=True)
+        select(Membership)
+        .join(School, School.id == Membership.school_id)
+        .filter(
+            Membership.user_id == actor.id,
+            Membership.school_id == school_id,
+            Membership.active.is_(True),
+            School.active.is_(True),
+        )
     )
     require(m)
     return m

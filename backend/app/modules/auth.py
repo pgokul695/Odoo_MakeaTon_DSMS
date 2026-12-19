@@ -19,7 +19,7 @@ from app.core.security import (
     require,
     rotate,
 )
-from app.db.models import Membership, School, Token, User, Preference
+from app.db.models import Membership, Role, School, Token, User, Preference
 from app.db.session import DB
 from app.integrations.email import submit
 from app.modules.schemas import (
@@ -127,7 +127,11 @@ def me(db: DB, actor: Actor):
     rows = db.execute(
         select(Membership, School)
         .join(School)
-        .filter(Membership.user_id == actor.id, Membership.active)
+        .filter(
+            Membership.user_id == actor.id,
+            Membership.active.is_(True),
+            School.active.is_(True),
+        )
     )
     pref = db.scalar(select(Preference).filter_by(user_id=actor.id))
     rows = rows.all()
@@ -173,6 +177,24 @@ def verify(data: Link, db: DB):
     require(u.active and not u.verified)
     u.verified = True
     audit(db, "email.verified", u, u)
+    pending_schools = db.scalars(
+        select(School)
+        .join(Membership, Membership.school_id == School.id)
+        .join(
+            Role,
+            (Role.school_id == Membership.school_id)
+            & (Role.member_id == Membership.id),
+        )
+        .filter(
+            Membership.user_id == u.id,
+            Membership.active.is_(True),
+            Role.role == "owner",
+            School.active.is_(False),
+        )
+    ).all()
+    for school in pending_schools:
+        school.active = True
+        audit(db, "school.activated", school, u, school.id)
     submit(db, u, "welcome", u.email)
     return {"ok": True}
 
@@ -361,7 +383,13 @@ def preferences(data: Preferences, db: DB, actor: Actor):
     if data.school_id:
         membership = db.scalar(
             select(Membership)
-            .filter_by(user_id=actor.id, school_id=data.school_id, active=True)
+            .join(School, School.id == Membership.school_id)
+            .filter(
+                Membership.user_id == actor.id,
+                Membership.school_id == data.school_id,
+                Membership.active.is_(True),
+                School.active.is_(True),
+            )
             .with_for_update()
         )
         require(membership, 403, "School unavailable. Choose an active membership.")

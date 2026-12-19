@@ -42,7 +42,18 @@ class School(Base):
     slug: Mapped[str] = col(unique=True)
     name: Mapped[str]
     timezone: Mapped[str]
+    active: Mapped[bool] = col(default=True, server_default="true")
     registration: Mapped[bool] = col(default=False)
+    contact_email: Mapped[str | None]
+    contact_phone: Mapped[str | None]
+    address: Mapped[str | None]
+    city: Mapped[str | None]
+    state: Mapped[str | None]
+    country: Mapped[str | None]
+    registration_reference: Mapped[str | None]
+    terms_accepted_at: Mapped[datetime | None]
+    onboarding_dismissed: Mapped[bool] = col(default=False, server_default="false")
+    operating_hours_configured: Mapped[bool] = col(default=False, server_default="false")
     location_label: Mapped[str | None]
     latitude: Mapped[float | None]
     longitude: Mapped[float | None]
@@ -1292,6 +1303,7 @@ class SchoolBillingConfig(Tenant, Base):
         default=0, server_default="0"
     )
     installment_policy: Mapped[list] = col(JSON, default=list)
+    online_payments_enabled: Mapped[bool] = col(default=False, server_default="false")
     supported_offline_methods: Mapped[list] = col(
         JSON, default=lambda: ["cash", "external_upi", "bank_transfer"]
     )
