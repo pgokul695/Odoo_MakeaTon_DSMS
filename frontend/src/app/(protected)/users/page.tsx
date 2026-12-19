@@ -774,7 +774,7 @@ export default function UsersPage() {
                     className={
                       "rounded-full border px-3 py-1 capitalize font-semibold transition-colors " +
                       (active
-                        ? "border-primary bg-primary/15 text-primary"
+                        ? "border-primary bg-[var(--selected)] text-[var(--selected-foreground)]"
                         : "border-border bg-[var(--card)] text-muted hover:text-foreground")
                     }
                   >

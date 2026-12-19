@@ -285,10 +285,12 @@ export function DataTable<T>({
                       key={id}
                       onClick={onRowClick ? () => onRowClick(row) : undefined}
                       className={
-                        (isSel ? "bg-primary/5 " : "") +
-                        (onRowClick
-                          ? "cursor-pointer hover:bg-[var(--card-elevated)] transition-colors"
-                          : "hover:bg-[var(--card-elevated)]/60 transition-colors")
+                        (isSel
+                          ? "bg-[var(--selected)]/60 hover:bg-[var(--selected)] "
+                          : onRowClick
+                            ? "hover:bg-[var(--card-elevated)] "
+                            : "hover:bg-[var(--card-elevated)]/60 ") +
+                        (onRowClick ? "cursor-pointer transition-colors" : "transition-colors")
                       }
                     >
                       {selectable && (

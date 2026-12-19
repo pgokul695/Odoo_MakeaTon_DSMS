@@ -115,7 +115,7 @@ const TONE_CLASSES: Record<StatusTone, string> = {
     "bg-[color-mix(in_srgb,var(--success)_14%,transparent)] text-[var(--success)] border-[color-mix(in_srgb,var(--success)_35%,transparent)]",
   info: "bg-[color-mix(in_srgb,var(--primary)_14%,transparent)] text-[var(--primary)] border-[color-mix(in_srgb,var(--primary)_35%,transparent)]",
   warning:
-    "bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/35",
+    "bg-[color-mix(in_srgb,var(--warning)_14%,transparent)] text-[var(--warning)] border-[color-mix(in_srgb,var(--warning)_35%,transparent)]",
   danger:
     "bg-[color-mix(in_srgb,var(--error)_14%,transparent)] text-[var(--error)] border-[color-mix(in_srgb,var(--error)_35%,transparent)]",
   neutral:

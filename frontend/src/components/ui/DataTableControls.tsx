@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef } from "react";
+import { useEffect, useId, useRef } from "react";
 import { ArrowDown, ArrowUp, ArrowUpDown, X } from "lucide-react";
 
 export function IndeterminateCheckbox({
@@ -115,23 +115,30 @@ export function PaginationBar({
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
   const start = total === 0 ? 0 : (page - 1) * pageSize + 1;
   const end = Math.min(total, page * pageSize);
+  const pageSizeId = useId();
 
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-border text-xs text-muted">
-      <div>
+      <div className="whitespace-nowrap">
         Showing <strong className="text-foreground">{start}</strong>–
         <strong className="text-foreground">{end}</strong> of{" "}
         <strong className="text-foreground">{total}</strong>
       </div>
-      <div className="flex items-center gap-3">
+      <div className="flex flex-wrap items-center gap-3">
         {onPageSizeChange && (
-          <label className="flex items-center gap-1.5 text-xs font-normal">
-            Rows
+          <div className="flex items-center gap-2 shrink-0">
+            <label
+              htmlFor={pageSizeId}
+              className="text-xs font-normal whitespace-nowrap shrink-0"
+            >
+              Rows
+            </label>
             <select
+              id={pageSizeId}
               aria-label="Rows per page"
               value={pageSize}
               onChange={(e) => onPageSizeChange(Number(e.target.value))}
-              className="min-h-8 py-1 px-2 text-xs rounded-lg"
+              className="w-auto min-h-8 py-1 px-2 text-xs rounded-lg"
             >
               {[10, 25, 50, 100].map((n) => (
                 <option key={n} value={n}>
@@ -139,25 +146,25 @@ export function PaginationBar({
                 </option>
               ))}
             </select>
-          </label>
+          </div>
         )}
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 shrink-0">
           <button
             type="button"
             disabled={page <= 1}
             onClick={() => onPageChange(Math.max(1, page - 1))}
-            className="action px-2.5 min-h-8 rounded-lg border border-border bg-[var(--card)]"
+            className="btn-secondary px-2.5 min-h-8 text-xs whitespace-nowrap"
           >
             Previous
           </button>
-          <span>
+          <span className="whitespace-nowrap tabular-nums">
             {page} / {totalPages}
           </span>
           <button
             type="button"
             disabled={page >= totalPages}
             onClick={() => onPageChange(page + 1)}
-            className="action px-2.5 min-h-8 rounded-lg border border-border bg-[var(--card)]"
+            className="btn-secondary px-2.5 min-h-8 text-xs whitespace-nowrap"
           >
             Next
           </button>

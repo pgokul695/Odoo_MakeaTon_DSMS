@@ -132,8 +132,8 @@ export function SearchableSelect({
                 }}
                 className={`w-full text-left px-2.5 py-2 rounded-lg text-sm transition-colors ${
                   opt.id === value
-                    ? "bg-primary/15 text-primary font-semibold"
-                    : "hover:bg-[var(--card-elevated)]"
+                    ? "bg-[var(--selected)] text-[var(--selected-foreground)] font-semibold"
+                    : "text-foreground hover:bg-[var(--card-elevated)]"
                 }`}
               >
                 <div className="truncate">{opt.label}</div>
