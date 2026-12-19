@@ -11,6 +11,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import or_, select
 
+from app.core.config import settings
 from app.core.pagination import paginate_scalars, resolve_sort
 
 from app.core.permissions import Actor, Member, learner, roles
@@ -68,7 +69,9 @@ class LocalDocumentStorage:
 
 
 storage: DocumentStorage = LocalDocumentStorage(
-    Path(__file__).resolve().parents[2] / ".uploads"
+    Path(settings.storage_dir)
+    if settings.storage_dir.strip()
+    else Path(__file__).resolve().parents[2] / ".uploads"
 )
 
 

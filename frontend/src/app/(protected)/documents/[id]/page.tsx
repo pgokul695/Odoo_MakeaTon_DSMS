@@ -6,7 +6,7 @@ import { Play, ZoomIn, ZoomOut } from "lucide-react";
 import { useWorkspace } from "../../../../components/WorkspaceContext";
 import { RecordWorkspace } from "../../../../components/ui/RecordWorkspace";
 import { StatusBadge } from "../../../../components/ui/StatusBadge";
-import { api } from "../../../../lib/api";
+import { API_BASE, api } from "../../../../lib/api";
 
 type ExtractedField = {
   field_name: string;
@@ -61,7 +61,7 @@ export default function DocumentReviewWorkspacePage() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
-  const apiBase = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api/v1";
+  const apiBase = API_BASE;
 
   const load = useCallback(async () => {
     if (!school || !id) return;

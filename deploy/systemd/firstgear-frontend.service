@@ -1,0 +1,23 @@
+[Unit]
+Description=FirstGear Next.js Frontend
+After=network.target firstgear-backend.service
+Wants=firstgear-backend.service
+PartOf=firstgear.target
+
+[Service]
+Type=simple
+User=firstgear
+Group=firstgear
+WorkingDirectory=/opt/firstgear/frontend
+EnvironmentFile=/etc/firstgear/frontend.env
+ExecStart=/opt/firstgear/frontend/node_modules/.bin/next start -H 127.0.0.1 -p 5015
+Restart=on-failure
+RestartSec=5
+TimeoutStartSec=45
+TimeoutStopSec=20
+KillSignal=SIGTERM
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=firstgear.target

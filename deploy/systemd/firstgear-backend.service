@@ -1,0 +1,24 @@
+[Unit]
+Description=FirstGear FastAPI Backend
+After=network.target postgresql.service firstgear-morth.service
+Wants=firstgear-morth.service
+PartOf=firstgear.target
+
+[Service]
+Type=simple
+User=firstgear
+Group=firstgear
+WorkingDirectory=/opt/firstgear/backend
+EnvironmentFile=/etc/firstgear/backend.env
+ExecStart=/opt/firstgear/backend/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 5014 --workers 1 --proxy-headers --forwarded-allow-ips=127.0.0.1
+Restart=on-failure
+RestartSec=5
+TimeoutStartSec=45
+TimeoutStopSec=20
+KillSignal=SIGTERM
+NoNewPrivileges=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/firstgear
+
+[Install]
+WantedBy=firstgear.target

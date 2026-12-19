@@ -202,6 +202,8 @@ function handleSessionExpired() {
   location.replace("/login?expired=1" + nextParam);
 }
 
+export const API_BASE = process.env.NEXT_PUBLIC_API_URL || "/api/v1";
+
 export async function api<T = unknown>(
   path: string,
   data?: object,
@@ -213,7 +215,7 @@ export async function api<T = unknown>(
     ? AbortSignal.any([timeoutSignal, externalSignal])
     : timeoutSignal;
   const response = await fetch(
-    (process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api/v1") + path,
+    `${API_BASE}${path}`,
     {
       method,
       credentials: "include",

@@ -12,3 +12,6 @@ node_modules/
 *.tsbuildinfo
 *.log
 next-env.d.ts
+.deploy/
+backups/
+deploy/env/*.env

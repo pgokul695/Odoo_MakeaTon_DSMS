@@ -13,7 +13,7 @@ import {
 } from "lucide-react";
 import { useWorkspace } from "../WorkspaceContext";
 
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api/v1";
+import { API_BASE } from "../../lib/api";
 
 export const REPORT_TABS = [
   { id: "overview", label: "Overview", href: "/reports" },
