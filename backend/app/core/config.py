@@ -9,6 +9,7 @@ from pydantic_settings import BaseSettings
 class Settings(BaseSettings):
     app_name: str = "FirstGear"
     app_env: Literal["development", "test", "staging", "production"] = "development"
+    allow_public_school_registration: bool = True
     database_url: str
     jwt_secret_key: SecretStr
     access_token_expire_minutes: PositiveInt = 60

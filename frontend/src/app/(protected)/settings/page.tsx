@@ -17,11 +17,32 @@ export default function SettingsPage() {
     enrollment_approval_policy: "manual" | "auto";
     require_full_payment_before_training: boolean;
     min_activation_payment_paise: number;
+    online_payments_enabled?: boolean;
+    online_payments_note?: string;
+  } | null>(null);
+  const [profileSaving, setProfileSaving] = useState(false);
+  const [schoolProfile, setSchoolProfile] = useState<{
+    name: string;
+    contact_email: string;
+    contact_phone: string;
+    address: string;
+    city: string;
+    state: string;
+    country: string;
+    timezone: string;
+    registration_reference: string;
+    operating_start_time: string;
+    operating_end_time: string;
+    slot_increment_minutes: number;
   } | null>(null);
 
   const schoolId = workspace?.active_school?.id;
   const canManagePolicy = Boolean(
     workspace?.active_school?.permissions.includes("finance.manage"),
+  );
+  const isOwnerOrAdmin = Boolean(
+    workspace?.active_school?.roles.includes("owner") ||
+      workspace?.active_school?.roles.includes("admin"),
   );
 
   useEffect(() => {
@@ -31,6 +52,8 @@ export default function SettingsPage() {
       enrollment_approval_policy?: "manual" | "auto";
       require_full_payment_before_training?: boolean;
       min_activation_payment_paise?: number;
+      online_payments_enabled?: boolean;
+      online_payments_note?: string;
     }>(`/schools/${schoolId}/billing-config`)
       .then((cfg) => {
         if (!alive) return;
@@ -40,6 +63,8 @@ export default function SettingsPage() {
             cfg.require_full_payment_before_training,
           ),
           min_activation_payment_paise: Number(cfg.min_activation_payment_paise || 0),
+          online_payments_enabled: cfg.online_payments_enabled,
+          online_payments_note: cfg.online_payments_note,
         });
       })
       .catch(() => {});
@@ -47,6 +72,46 @@ export default function SettingsPage() {
       alive = false;
     };
   }, [schoolId, canManagePolicy]);
+
+  useEffect(() => {
+    if (!schoolId || !isOwnerOrAdmin) return;
+    let alive = true;
+    api<{
+      name: string;
+      contact_email: string | null;
+      contact_phone: string | null;
+      address: string | null;
+      city: string | null;
+      state: string | null;
+      country: string | null;
+      timezone: string;
+      registration_reference: string | null;
+      operating_start_time: string;
+      operating_end_time: string;
+      slot_increment_minutes: number;
+    }>(`/schools/${schoolId}/profile`)
+      .then((p) => {
+        if (!alive) return;
+        setSchoolProfile({
+          name: p.name || "",
+          contact_email: p.contact_email || "",
+          contact_phone: p.contact_phone || "",
+          address: p.address || "",
+          city: p.city || "",
+          state: p.state || "",
+          country: p.country || "India",
+          timezone: p.timezone || "Asia/Kolkata",
+          registration_reference: p.registration_reference || "",
+          operating_start_time: p.operating_start_time || "06:00",
+          operating_end_time: p.operating_end_time || "20:00",
+          slot_increment_minutes: Number(p.slot_increment_minutes || 15),
+        });
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [schoolId, isOwnerOrAdmin]);
 
   if (!workspace || !workspace.active_school) return null;
 
@@ -243,9 +308,166 @@ export default function SettingsPage() {
         </div>
       </section>
 
+      {isOwnerOrAdmin && schoolProfile ? (
+        <section className="panel grid gap-4">
+          <h2>{school.name} profile &amp; operating hours</h2>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm">
+            <label className="grid gap-1">
+              School name
+              <input
+                value={schoolProfile.name}
+                onChange={(e) =>
+                  setSchoolProfile({ ...schoolProfile, name: e.target.value })
+                }
+              />
+            </label>
+            <label className="grid gap-1">
+              Registration reference (optional)
+              <input
+                value={schoolProfile.registration_reference}
+                onChange={(e) =>
+                  setSchoolProfile({
+                    ...schoolProfile,
+                    registration_reference: e.target.value,
+                  })
+                }
+              />
+            </label>
+            <label className="grid gap-1">
+              Contact email
+              <input
+                type="email"
+                value={schoolProfile.contact_email}
+                onChange={(e) =>
+                  setSchoolProfile({
+                    ...schoolProfile,
+                    contact_email: e.target.value,
+                  })
+                }
+              />
+            </label>
+            <label className="grid gap-1">
+              Contact phone
+              <input
+                value={schoolProfile.contact_phone}
+                onChange={(e) =>
+                  setSchoolProfile({
+                    ...schoolProfile,
+                    contact_phone: e.target.value,
+                  })
+                }
+              />
+            </label>
+            <label className="grid gap-1 md:col-span-2">
+              Street address
+              <input
+                value={schoolProfile.address}
+                onChange={(e) =>
+                  setSchoolProfile({ ...schoolProfile, address: e.target.value })
+                }
+              />
+            </label>
+            <label className="grid gap-1">
+              City
+              <input
+                value={schoolProfile.city}
+                onChange={(e) =>
+                  setSchoolProfile({ ...schoolProfile, city: e.target.value })
+                }
+              />
+            </label>
+            <label className="grid gap-1">
+              State
+              <input
+                value={schoolProfile.state}
+                onChange={(e) =>
+                  setSchoolProfile({ ...schoolProfile, state: e.target.value })
+                }
+              />
+            </label>
+            <label className="grid gap-1">
+              Operating start time
+              <input
+                type="time"
+                value={schoolProfile.operating_start_time}
+                onChange={(e) =>
+                  setSchoolProfile({
+                    ...schoolProfile,
+                    operating_start_time: e.target.value,
+                  })
+                }
+              />
+            </label>
+            <label className="grid gap-1">
+              Operating end time
+              <input
+                type="time"
+                value={schoolProfile.operating_end_time}
+                onChange={(e) =>
+                  setSchoolProfile({
+                    ...schoolProfile,
+                    operating_end_time: e.target.value,
+                  })
+                }
+              />
+            </label>
+          </div>
+          <div className="flex justify-end">
+            <button
+              type="button"
+              className="btn-primary"
+              disabled={profileSaving}
+              onClick={async () => {
+                setProfileSaving(true);
+                setError("");
+                setNotice("");
+                try {
+                  await api(
+                    `/schools/${school.id}/profile`,
+                    {
+                      name: schoolProfile.name,
+                      contact_email: schoolProfile.contact_email || null,
+                      contact_phone: schoolProfile.contact_phone || null,
+                      address: schoolProfile.address || null,
+                      city: schoolProfile.city || null,
+                      state: schoolProfile.state || null,
+                      registration_reference:
+                        schoolProfile.registration_reference || null,
+                      operating_start_time: schoolProfile.operating_start_time,
+                      operating_end_time: schoolProfile.operating_end_time,
+                      slot_increment_minutes: schoolProfile.slot_increment_minutes,
+                    },
+                    "PATCH",
+                  );
+                  setNotice("School profile and operating hours saved.");
+                } catch (e) {
+                  setError((e as Error).message);
+                } finally {
+                  setProfileSaving(false);
+                }
+              }}
+            >
+              {profileSaving ? "Saving..." : "Save profile & operating hours"}
+            </button>
+          </div>
+        </section>
+      ) : null}
+
       {canManagePolicy && schoolPolicy ? (
         <section className="panel grid gap-4">
           <h2>{school.name} enrollment &amp; training policy</h2>
+          {schoolPolicy.online_payments_note && (
+            <div
+              className={`rounded-xl border p-3.5 text-xs ${
+                schoolPolicy.online_payments_enabled
+                  ? "border-border bg-secondary/50 text-foreground"
+                  : "border-warning/40 bg-warning/10 text-foreground"
+              }`}
+            >
+              <strong>Online payments (Razorpay):</strong>{" "}
+              {schoolPolicy.online_payments_note}
+            </div>
+          )}
           <label className="grid gap-1 max-w-sm text-sm">
             Enrollment approval policy
             <select

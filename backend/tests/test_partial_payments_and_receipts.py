@@ -13,6 +13,7 @@ from app.db.models import (
     Membership,
     Role,
     School,
+    SchoolBillingConfig,
     User,
 )
 from app.integrations.payments import set_payment_gateway_for_test
@@ -82,6 +83,7 @@ def test_partial_mixed_payments_handover_and_receipts_demo(client, db):
         s = School(name="Fin Demo School", slug="fin-demo", timezone="Asia/Kolkata")
         db.add(s)
         db.flush()
+        db.add(SchoolBillingConfig(school_id=s.id, trading_name=s.name, online_payments_enabled=True))
 
         m_owner = Membership(school_id=s.id, user_id=owner_u.id, active=True)
         m_inst = Membership(school_id=s.id, user_id=inst_u.id, active=True)
