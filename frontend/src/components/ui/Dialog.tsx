@@ -14,7 +14,7 @@ export function Dialog({
   open: boolean;
   title: string;
   description?: string;
-  size?: "sm" | "md" | "lg";
+  size?: "sm" | "md" | "lg" | "xl";
   dirty?: boolean;
   onClose: () => void;
   children: React.ReactNode;
@@ -46,7 +46,14 @@ export function Dialog({
 
   if (!open) return null;
 
-  const maxW = size === "sm" ? "max-w-sm" : size === "lg" ? "max-w-2xl" : "max-w-md";
+  const maxW =
+    size === "sm"
+      ? "max-w-sm"
+      : size === "lg"
+        ? "max-w-2xl"
+        : size === "xl"
+          ? "max-w-4xl"
+          : "max-w-md";
 
   return (
     <div
@@ -62,13 +69,13 @@ export function Dialog({
         aria-modal="true"
         aria-labelledby="dialog-title"
         tabIndex={-1}
-        className={`panel w-full ${maxW} shadow-xl grid gap-4 my-auto`}
+        className={`panel w-full ${maxW} min-w-0 overflow-x-hidden shadow-xl grid gap-4 my-auto`}
       >
-        <div className="flex items-start justify-between gap-3">
-          <div>
-            <h3 id="dialog-title">{title}</h3>
+        <div className="flex items-start justify-between gap-3 min-w-0">
+          <div className="min-w-0">
+            <h3 id="dialog-title" className="break-words">{title}</h3>
             {description && (
-              <p className="text-sm text-muted mt-1">{description}</p>
+              <p className="text-sm text-muted mt-1 break-words">{description}</p>
             )}
           </div>
           <button

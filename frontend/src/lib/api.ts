@@ -36,6 +36,7 @@ export type WorkspacePreferences = {
   pinned_actions: string[] | null;
   widget_order: string[] | null;
   hidden_widgets: string[];
+  widget_sizes?: Record<string, "small" | "half" | "full">;
   sidebar_collapsed: boolean;
   default_destination: string | null;
   recent_destinations: RecentDestination[];
@@ -266,6 +267,7 @@ export function savePreferences(values: {
   pinned_actions?: string[];
   widget_order?: string[];
   hidden_widgets?: string[];
+  widget_sizes?: Record<string, "small" | "half" | "full">;
   sidebar_collapsed?: boolean;
   default_destination?: string | null;
   recent_destinations?: RecentDestination[];

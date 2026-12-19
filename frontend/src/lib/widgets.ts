@@ -1,14 +1,30 @@
 import type { ActiveSchoolContext } from "./api";
 
-export type WidgetSize = "compact" | "wide";
+export type WidgetSize = "small" | "half" | "full";
+
+export const WIDGET_CATEGORIES = [
+  "Overview and operations",
+  "Admissions",
+  "Training",
+  "Finance",
+  "Fleet",
+  "Learning and licences",
+  "Staff",
+  "Optional extensions",
+] as const;
+
+export type WidgetCategory = (typeof WIDGET_CATEGORIES)[number];
 
 export type WidgetDefinition = {
   id: string;
   title: string;
   description: string;
+  category: WidgetCategory;
   defaultSize: WidgetSize;
+  supportedSizes: WidgetSize[];
   requiredPermissions: string[];
   requiredCapabilities: string[];
+  extensionName?: string;
   optional: boolean;
 };
 
@@ -17,16 +33,20 @@ export const WIDGET_REGISTRY: WidgetDefinition[] = [
     id: "quick_links",
     title: "Quick links",
     description: "Pin and reorder your most frequent destinations and actions.",
-    defaultSize: "wide",
+    category: "Overview and operations",
+    defaultSize: "full",
+    supportedSizes: ["full"],
     requiredPermissions: ["overview.read"],
     requiredCapabilities: [],
-    optional: false,
+    optional: true,
   },
   {
     id: "action_centre",
     title: "Action centre",
     description: "Unresolved operational tasks requiring your attention.",
-    defaultSize: "compact",
+    category: "Overview and operations",
+    defaultSize: "half",
+    supportedSizes: ["half", "full"],
     requiredPermissions: ["overview.read"],
     requiredCapabilities: [],
     optional: true,
@@ -35,7 +55,9 @@ export const WIDGET_REGISTRY: WidgetDefinition[] = [
     id: "notifications_summary",
     title: "Recent notifications",
     description: "Latest account, membership, and school updates.",
-    defaultSize: "compact",
+    category: "Overview and operations",
+    defaultSize: "half",
+    supportedSizes: ["small", "half", "full"],
     requiredPermissions: ["notifications.read"],
     requiredCapabilities: ["core.notifications"],
     optional: true,
@@ -44,7 +66,9 @@ export const WIDGET_REGISTRY: WidgetDefinition[] = [
     id: "crm_overview",
     title: "Enquiries & follow-ups",
     description: "Open enquiries and overdue follow-up tasks.",
-    defaultSize: "compact",
+    category: "Admissions",
+    defaultSize: "half",
+    supportedSizes: ["small", "half", "full"],
     requiredPermissions: ["enquiries.read"],
     requiredCapabilities: ["core.crm"],
     optional: true,
@@ -53,7 +77,9 @@ export const WIDGET_REGISTRY: WidgetDefinition[] = [
     id: "enrollment_overview",
     title: "Enrollments",
     description: "Active and pending course enrollments.",
-    defaultSize: "compact",
+    category: "Admissions",
+    defaultSize: "half",
+    supportedSizes: ["small", "half", "full"],
     requiredPermissions: ["enrollments.read"],
     requiredCapabilities: ["core.enrollments"],
     optional: true,
@@ -62,7 +88,9 @@ export const WIDGET_REGISTRY: WidgetDefinition[] = [
     id: "referral_overview",
     title: "Referral performance",
     description: "Attributed enquiries and conversion rate.",
-    defaultSize: "compact",
+    category: "Admissions",
+    defaultSize: "small",
+    supportedSizes: ["small", "half"],
     requiredPermissions: ["referrals.read"],
     requiredCapabilities: ["core.referrals"],
     optional: true,
@@ -71,7 +99,9 @@ export const WIDGET_REGISTRY: WidgetDefinition[] = [
     id: "documents_overview",
     title: "Document review queue",
     description: "Documents awaiting human review or extraction retry.",
-    defaultSize: "compact",
+    category: "Overview and operations",
+    defaultSize: "half",
+    supportedSizes: ["small", "half"],
     requiredPermissions: ["documents.review"],
     requiredCapabilities: ["core.documents"],
     optional: true,
@@ -80,7 +110,9 @@ export const WIDGET_REGISTRY: WidgetDefinition[] = [
     id: "schedule_overview",
     title: "Lesson schedule",
     description: "Confirmed, completed, and disrupted lessons with recovery status.",
-    defaultSize: "compact",
+    category: "Training",
+    defaultSize: "half",
+    supportedSizes: ["half", "full"],
     requiredPermissions: ["scheduling.read"],
     requiredCapabilities: ["core.scheduling"],
     optional: true,
@@ -89,7 +121,9 @@ export const WIDGET_REGISTRY: WidgetDefinition[] = [
     id: "finance_overview",
     title: "Finance & collections",
     description: "Invoiced, collected, receivables, and cash awaiting handover.",
-    defaultSize: "compact",
+    category: "Finance",
+    defaultSize: "half",
+    supportedSizes: ["half", "full"],
     requiredPermissions: ["finance.read"],
     requiredCapabilities: ["core.finance"],
     optional: true,
@@ -97,8 +131,10 @@ export const WIDGET_REGISTRY: WidgetDefinition[] = [
   {
     id: "learning_progress",
     title: "Learning & readiness",
-    description: "Competency coverage, mock test performance, and readiness status.",
-    defaultSize: "compact",
+    description: "Pending practical assessments and learner readiness overview.",
+    category: "Learning and licences",
+    defaultSize: "half",
+    supportedSizes: ["small", "half", "full"],
     requiredPermissions: ["learning.read"],
     requiredCapabilities: ["core.learning"],
     optional: true,
@@ -107,7 +143,9 @@ export const WIDGET_REGISTRY: WidgetDefinition[] = [
     id: "licence_overview",
     title: "Licences & driving tests",
     description: "Expiring learner licences and first-attempt test pass rate.",
-    defaultSize: "compact",
+    category: "Learning and licences",
+    defaultSize: "half",
+    supportedSizes: ["small", "half"],
     requiredPermissions: ["licences.read"],
     requiredCapabilities: ["core.licences"],
     optional: true,
@@ -116,7 +154,9 @@ export const WIDGET_REGISTRY: WidgetDefinition[] = [
     id: "fleet_overview",
     title: "Fleet & compliance",
     description: "Operational vehicles, restrictions, and expiring documents.",
-    defaultSize: "compact",
+    category: "Fleet",
+    defaultSize: "half",
+    supportedSizes: ["small", "half", "full"],
     requiredPermissions: ["fleet.read"],
     requiredCapabilities: ["core.fleet"],
     optional: true,
@@ -125,25 +165,20 @@ export const WIDGET_REGISTRY: WidgetDefinition[] = [
     id: "availability_overview",
     title: "Instructor availability",
     description: "Active instructors, shifts, and pending leave reviews.",
-    defaultSize: "compact",
+    category: "Training",
+    defaultSize: "half",
+    supportedSizes: ["small", "half"],
     requiredPermissions: ["availability.read"],
     requiredCapabilities: ["core.availability"],
-    optional: true,
-  },
-  {
-    id: "garage_overview",
-    title: "Garage & work orders",
-    description: "Open repair jobs, post-repair inspections, and low-stock parts.",
-    defaultSize: "compact",
-    requiredPermissions: ["garage.read"],
-    requiredCapabilities: ["garage.work_orders"],
     optional: true,
   },
   {
     id: "user_management_summary",
     title: "School directory",
     description: "Live member and open invitation counts.",
-    defaultSize: "compact",
+    category: "Staff",
+    defaultSize: "small",
+    supportedSizes: ["small", "half"],
     requiredPermissions: ["members.manage"],
     requiredCapabilities: ["core.members"],
     optional: true,
@@ -152,7 +187,9 @@ export const WIDGET_REGISTRY: WidgetDefinition[] = [
     id: "linked_learners",
     title: "Permitted learners",
     description: "Learners you are assigned to, sponsor, or manage.",
-    defaultSize: "compact",
+    category: "Training",
+    defaultSize: "half",
+    supportedSizes: ["small", "half", "full"],
     requiredPermissions: ["learners.read"],
     requiredCapabilities: ["core.learners"],
     optional: true,
@@ -160,8 +197,10 @@ export const WIDGET_REGISTRY: WidgetDefinition[] = [
   {
     id: "school_context",
     title: "School access",
-    description: "Your active school roles, timezone, and enabled capabilities.",
-    defaultSize: "compact",
+    description: "Your active school roles, timezone, and enabled features.",
+    category: "Overview and operations",
+    defaultSize: "small",
+    supportedSizes: ["small", "half"],
     requiredPermissions: ["overview.read"],
     requiredCapabilities: [],
     optional: true,
@@ -170,12 +209,89 @@ export const WIDGET_REGISTRY: WidgetDefinition[] = [
     id: "account_security",
     title: "Account & preferences",
     description: "Signed-in identity and workspace customization status.",
-    defaultSize: "compact",
+    category: "Overview and operations",
+    defaultSize: "small",
+    supportedSizes: ["small", "half"],
     requiredPermissions: ["preferences.manage"],
     requiredCapabilities: ["core.workspace"],
     optional: true,
   },
+  // Optional extension widgets
+  {
+    id: "garage_overview",
+    title: "Garage & work orders",
+    description: "Open repair jobs, post-repair inspections, and low-stock parts.",
+    category: "Optional extensions",
+    defaultSize: "half",
+    supportedSizes: ["small", "half"],
+    requiredPermissions: ["garage.read"],
+    requiredCapabilities: ["garage.work_orders"],
+    extensionName: "Garage & Workshop Management",
+    optional: true,
+  },
+  {
+    id: "simulator_overview",
+    title: "Simulator bays & sessions",
+    description: "Active simulator bays, booked sessions, and completion stats.",
+    category: "Optional extensions",
+    defaultSize: "half",
+    supportedSizes: ["small", "half"],
+    requiredPermissions: ["simulator.read"],
+    requiredCapabilities: ["simulator.sessions"],
+    extensionName: "Simulator Management",
+    optional: true,
+  },
+  {
+    id: "payroll_overview",
+    title: "Staff payroll",
+    description: "Current pay period runs, pending approvals, and net payouts.",
+    category: "Optional extensions",
+    defaultSize: "half",
+    supportedSizes: ["small", "half"],
+    requiredPermissions: ["payroll.read"],
+    requiredCapabilities: ["staff.payroll"],
+    extensionName: "Staff Management & Payroll",
+    optional: true,
+  },
+  {
+    id: "accounting_overview",
+    title: "Accounting & ledgers",
+    description: "Journal entries, net profit/loss, GST summary, and open receivables.",
+    category: "Optional extensions",
+    defaultSize: "half",
+    supportedSizes: ["small", "half", "full"],
+    requiredPermissions: ["accounting.read"],
+    requiredCapabilities: ["finance.ledgers"],
+    extensionName: "Advanced Accounting",
+    optional: true,
+  },
+  {
+    id: "branch_overview",
+    title: "Branch operations",
+    description: "Active branches, cross-branch transfers, and branch utilization.",
+    category: "Optional extensions",
+    defaultSize: "half",
+    supportedSizes: ["small", "half", "full"],
+    requiredPermissions: ["branches.read"],
+    requiredCapabilities: ["school.multi_branch"],
+    extensionName: "Multi-Branch Operations",
+    optional: true,
+  },
 ];
+
+export function resolveWidgetSize(
+  def: WidgetDefinition,
+  savedSize?: string | null,
+): WidgetSize {
+  if (
+    savedSize &&
+    (savedSize === "small" || savedSize === "half" || savedSize === "full") &&
+    def.supportedSizes.includes(savedSize)
+  ) {
+    return savedSize;
+  }
+  return def.defaultSize;
+}
 
 export function getAuthorizedWidgets(
   school: ActiveSchoolContext | null,

@@ -263,6 +263,7 @@ class WorkspacePreference(Tenant, Base):
     pinned_actions: Mapped[list | None] = col(JSON, default=None)
     widget_order: Mapped[list | None] = col(JSON, default=None)
     hidden_widgets: Mapped[list] = col(JSON, default=list)
+    widget_sizes: Mapped[dict] = col(JSON, default=dict)
     sidebar_collapsed: Mapped[bool] = col(default=False, server_default="false")
     default_destination: Mapped[str | None]
     recent_destinations: Mapped[list] = col(JSON, default=list)

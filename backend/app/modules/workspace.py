@@ -37,6 +37,10 @@ VALID_ACTION_IDS = frozenset(
         "licences",
         "reports",
         "garage",
+        "simulators",
+        "payroll",
+        "accounting",
+        "branches",
         "referrals",
         "documents",
         "transport",
@@ -69,6 +73,10 @@ VALID_WIDGET_IDS = frozenset(
         "learning_progress",
         "licence_overview",
         "garage_overview",
+        "simulator_overview",
+        "payroll_overview",
+        "accounting_overview",
+        "branch_overview",
     }
 )
 
@@ -132,8 +140,9 @@ class WorkspacePreferenceUpdate(BaseModel):
     school_id: UUID | None = None
     target_school_id: UUID | None = None
     pinned_actions: list[str] | None = Field(None, max_length=12)
-    widget_order: list[str] | None = Field(None, max_length=20)
-    hidden_widgets: list[str] | None = Field(None, max_length=20)
+    widget_order: list[str] | None = Field(None, max_length=30)
+    hidden_widgets: list[str] | None = Field(None, max_length=30)
+    widget_sizes: dict[str, Literal["small", "half", "full"]] | None = None
     sidebar_collapsed: bool | None = None
     default_destination: str | None = Field(None, max_length=80)
     recent_destinations: list[RecentDestination] | None = Field(None, max_length=10)
@@ -156,6 +165,15 @@ class WorkspacePreferenceUpdate(BaseModel):
             for item in v:
                 if item not in VALID_WIDGET_IDS:
                     raise ValueError(f"Unknown widget identifier: {item}")
+        return v
+
+    @field_validator("widget_sizes")
+    @classmethod
+    def check_widget_sizes(cls, v):
+        if v is not None:
+            for k in v:
+                if k not in VALID_WIDGET_IDS:
+                    raise ValueError(f"Unknown widget identifier: {k}")
         return v
 
     @field_validator("default_destination")
@@ -195,6 +213,7 @@ def _serialize_workspace_pref(wp: WorkspacePreference | None):
             "pinned_actions": None,
             "widget_order": None,
             "hidden_widgets": [],
+            "widget_sizes": {},
             "sidebar_collapsed": False,
             "default_destination": None,
             "recent_destinations": [],
@@ -205,6 +224,7 @@ def _serialize_workspace_pref(wp: WorkspacePreference | None):
         "pinned_actions": wp.pinned_actions,
         "widget_order": wp.widget_order,
         "hidden_widgets": wp.hidden_widgets or [],
+        "widget_sizes": wp.widget_sizes or {},
         "sidebar_collapsed": wp.sidebar_collapsed,
         "default_destination": wp.default_destination,
         "recent_destinations": wp.recent_destinations or [],
@@ -351,6 +371,7 @@ def update_preferences(data: WorkspacePreferenceUpdate, db: DB, actor: Actor):
                 data.pinned_actions,
                 data.widget_order,
                 data.hidden_widgets,
+                data.widget_sizes,
                 data.sidebar_collapsed,
                 data.default_destination,
                 data.recent_destinations,
@@ -383,6 +404,10 @@ def update_preferences(data: WorkspacePreferenceUpdate, db: DB, actor: Actor):
             wp.widget_order = list(dict.fromkeys(data.widget_order))
         if data.hidden_widgets is not None:
             wp.hidden_widgets = list(dict.fromkeys(data.hidden_widgets))
+        if data.widget_sizes is not None:
+            existing_sizes = dict(wp.widget_sizes or {})
+            existing_sizes.update(data.widget_sizes)
+            wp.widget_sizes = existing_sizes
         if data.sidebar_collapsed is not None:
             wp.sidebar_collapsed = data.sidebar_collapsed
         if "default_destination" in data.model_fields_set:
@@ -427,6 +452,7 @@ def reset_preferences(
         wp.pinned_actions = None
         wp.widget_order = None
         wp.hidden_widgets = []
+        wp.widget_sizes = {}
         wp.sidebar_collapsed = False
         wp.default_destination = None
         audit(db, "workspace.preferences_reset", wp, actor, sid)

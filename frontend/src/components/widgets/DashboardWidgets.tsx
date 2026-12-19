@@ -32,7 +32,7 @@ import {
 } from "../../lib/registry";
 import { useWorkspace } from "../WorkspaceContext";
 import { RegistryIcon } from "../shell/RegistryIcon";
-import { Drawer } from "../ui/Drawer";
+import { Dialog } from "../ui/Dialog";
 
 class WidgetErrorBoundary extends React.Component<
   { title: string; children: React.ReactNode },
@@ -162,22 +162,23 @@ function QuickLinksWidget({ school }: { school: ActiveSchoolContext }) {
         </div>
       )}
 
-      <Drawer
+      <Dialog
         open={editing}
         title="Customize quick actions"
         description="Pin, unpin, or reorder shortcuts for this school."
+        size="lg"
         onClose={() => setEditing(false)}
       >
-        <div className="grid gap-4">
+        <div className="grid gap-4 max-h-[70vh] overflow-y-auto pr-1">
           <div className="grid gap-2">
-            <h3 className="text-sm font-semibold">Pinned ({activeIds.length})</h3>
+            <h4 className="text-sm font-semibold">Pinned ({activeIds.length})</h4>
             {activeIds.map((id, index) => {
               const entry = availableMap.get(id);
               if (!entry) return null;
               return (
                 <div
                   key={id}
-                  className="flex items-center justify-between gap-2 p-2.5 rounded-xl border border-border bg-[var(--card-elevated)]"
+                  className="flex items-center justify-between gap-2 p-2.5 rounded-xl border border-border bg-[var(--card-elevated)] min-w-0"
                 >
                   <div className="flex items-center gap-2 min-w-0">
                     <RegistryIcon id={entry.icon} size={17} />
@@ -236,46 +237,57 @@ function QuickLinksWidget({ school }: { school: ActiveSchoolContext }) {
           </div>
 
           <div className="grid gap-2">
-            <h3 className="text-sm font-semibold">Available actions</h3>
-            {available
-              .filter((e) => !activeIds.includes(e.id))
-              .map((entry) => (
-                <div
-                  key={entry.id}
-                  className="flex items-center justify-between gap-2 p-2.5 rounded-xl border border-border"
-                >
-                  <div className="flex items-center gap-2 min-w-0">
-                    <RegistryIcon id={entry.icon} size={17} />
-                    <span className="text-sm truncate">{entry.label}</span>
-                  </div>
-                  <button
-                    type="button"
-                    disabled={saving}
-                    aria-label={`Pin ${entry.label}`}
-                    className="action flex items-center gap-1 min-h-9 px-2"
-                    onClick={() => saveOrder([...activeIds, entry.id])}
+            <h4 className="text-sm font-semibold">Available actions</h4>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {available
+                .filter((e) => !activeIds.includes(e.id))
+                .map((entry) => (
+                  <div
+                    key={entry.id}
+                    className="flex items-center justify-between gap-2 p-2.5 rounded-xl border border-border min-w-0"
                   >
-                    <Pin size={14} /> Pin
-                  </button>
-                </div>
-              ))}
+                    <div className="flex items-center gap-2 min-w-0">
+                      <RegistryIcon id={entry.icon} size={17} />
+                      <span className="text-sm truncate">{entry.label}</span>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={saving}
+                      aria-label={`Pin ${entry.label}`}
+                      className="action flex items-center gap-1 min-h-9 px-2 shrink-0"
+                      onClick={() => saveOrder([...activeIds, entry.id])}
+                    >
+                      <Pin size={14} /> Pin
+                    </button>
+                  </div>
+                ))}
+            </div>
           </div>
 
-          <button
-            type="button"
-            disabled={saving}
-            className="action flex items-center gap-2 pt-2"
-            onClick={() =>
-              saveOrder(getDefaultPinnedActionIds(school)).then(() =>
-                setEditing(false),
-              )
-            }
-          >
-            <RotateCcw size={15} />
-            Restore role defaults
-          </button>
+          <div className="flex items-center justify-between gap-3 pt-2 border-t border-border">
+            <button
+              type="button"
+              disabled={saving}
+              className="action flex items-center gap-2"
+              onClick={() =>
+                saveOrder(getDefaultPinnedActionIds(school)).then(() =>
+                  setEditing(false),
+                )
+              }
+            >
+              <RotateCcw size={15} />
+              Restore role defaults
+            </button>
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={() => setEditing(false)}
+            >
+              Done
+            </button>
+          </div>
         </div>
-      </Drawer>
+      </Dialog>
     </section>
   );
 }
@@ -589,6 +601,14 @@ function LinkedLearnersWidget({ school }: { school: ActiveSchoolContext }) {
   );
 }
 
+const EXTENSION_DISPLAY_NAMES: Record<string, string> = {
+  garage: "Garage & Workshop",
+  simulator: "Simulator Management",
+  payroll: "Staff Payroll",
+  accounting_advanced: "Advanced Accounting",
+  multi_branch: "Multi-Branch Operations",
+};
+
 function SchoolContextWidget({ school }: { school: ActiveSchoolContext }) {
   return (
     <section className="panel grid gap-3 content-start">
@@ -604,7 +624,9 @@ function SchoolContextWidget({ school }: { school: ActiveSchoolContext }) {
       <p className="text-xs text-muted">
         Active extensions:{" "}
         {school.enabled_extensions.length > 0
-          ? school.enabled_extensions.join(", ")
+          ? school.enabled_extensions
+              .map((ext) => EXTENSION_DISPLAY_NAMES[ext] || ext)
+              .join(", ")
           : "Core workspace only"}
       </p>
     </section>
@@ -1264,6 +1286,316 @@ function GarageOverviewWidget({ school }: { school: ActiveSchoolContext }) {
   );
 }
 
+function LearningProgressWidget({ school }: { school: ActiveSchoolContext }) {
+  const [data, setData] = useState<{
+    total: number;
+    readyCount: number;
+    pendingAssessments: number;
+  } | null>(null);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let alive = true;
+    api<{
+      total: number;
+      items: Array<{
+        readiness_status: string;
+        pending_assessments: number;
+      }>;
+    }>("/learning/learners/paged?page=1&page_size=25")
+      .then((res) => {
+        if (!alive) return;
+        const readyCount = res.items.filter(
+          (i) => i.readiness_status === "READY",
+        ).length;
+        const pendingAssessments = res.items.reduce(
+          (acc, i) => acc + (i.pending_assessments || 0),
+          0,
+        );
+        setData({ total: res.total, readyCount, pendingAssessments });
+      })
+      .catch((e) => alive && setError((e as Error).message));
+    return () => {
+      alive = false;
+    };
+  }, [school.id]);
+
+  return (
+    <section className="panel grid gap-3 content-start">
+      <SectionHeader
+        title="Learning & readiness"
+        action={
+          <Link href="/learning" className="text-xs">
+            Open learning
+          </Link>
+        }
+      />
+      {error && <p className="text-xs text-danger">{error}</p>}
+      {!error && !data && <p className="text-xs text-muted">Loading progress…</p>}
+      {data && (
+        <div className="grid grid-cols-3 gap-3 text-sm">
+          <div>
+            <p className="text-muted text-xs">Learners</p>
+            <p className="text-xl font-semibold">{data.total}</p>
+          </div>
+          <div>
+            <p className="text-muted text-xs">Test ready</p>
+            <p className="text-xl font-semibold">{data.readyCount}</p>
+          </div>
+          <div>
+            <p className="text-muted text-xs">Pending reviews</p>
+            <p className="text-xl font-semibold">{data.pendingAssessments}</p>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function SimulatorOverviewWidget({ school }: { school: ActiveSchoolContext }) {
+  const [data, setData] = useState<{
+    active_bays: number;
+    total_bays: number;
+    scheduled_sessions: number;
+    completed_sessions: number;
+  } | null>(null);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let alive = true;
+    api<{
+      active_bays: number;
+      total_bays: number;
+      scheduled_sessions: number;
+      completed_sessions: number;
+    }>("/simulators/analytics")
+      .then((res) => alive && setData(res))
+      .catch((e) => alive && setError((e as Error).message));
+    return () => {
+      alive = false;
+    };
+  }, [school.id]);
+
+  return (
+    <section className="panel grid gap-3 content-start">
+      <SectionHeader
+        title="Simulator bays & sessions"
+        action={
+          <Link href="/simulators" className="text-xs">
+            Open simulators
+          </Link>
+        }
+      />
+      {error && <p className="text-xs text-danger">{error}</p>}
+      {!error && !data && <p className="text-xs text-muted">Loading simulators…</p>}
+      {data && (
+        <div className="grid grid-cols-3 gap-3 text-sm">
+          <div>
+            <p className="text-muted text-xs">Active bays</p>
+            <p className="text-xl font-semibold">
+              {data.active_bays}/{data.total_bays}
+            </p>
+          </div>
+          <div>
+            <p className="text-muted text-xs">Scheduled</p>
+            <p className="text-xl font-semibold">{data.scheduled_sessions}</p>
+          </div>
+          <div>
+            <p className="text-muted text-xs">Completed</p>
+            <p className="text-xl font-semibold">{data.completed_sessions}</p>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function PayrollOverviewWidget({ school }: { school: ActiveSchoolContext }) {
+  const [data, setData] = useState<{
+    active_staff_count: number;
+    pending_approvals_count: number;
+    outstanding_salary_paise: number;
+  } | null>(null);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let alive = true;
+    api<{
+      active_staff_count: number;
+      pending_approvals_count: number;
+      outstanding_salary_paise: number;
+    }>("/payroll/overview")
+      .then((res) => alive && setData(res))
+      .catch((e) => alive && setError((e as Error).message));
+    return () => {
+      alive = false;
+    };
+  }, [school.id]);
+
+  return (
+    <section className="panel grid gap-3 content-start">
+      <SectionHeader
+        title="Staff payroll"
+        action={
+          <Link href="/payroll" className="text-xs">
+            Open payroll
+          </Link>
+        }
+      />
+      {error && <p className="text-xs text-danger">{error}</p>}
+      {!error && !data && <p className="text-xs text-muted">Loading payroll…</p>}
+      {data && (
+        <div className="grid grid-cols-3 gap-3 text-sm">
+          <div>
+            <p className="text-muted text-xs">Active staff</p>
+            <p className="text-xl font-semibold">{data.active_staff_count}</p>
+          </div>
+          <div>
+            <p className="text-muted text-xs">Pending runs</p>
+            <p className="text-xl font-semibold">{data.pending_approvals_count}</p>
+          </div>
+          <div>
+            <p className="text-muted text-xs">Approved unpaid</p>
+            <p className="text-xl font-semibold">
+              ₹{Math.round(data.outstanding_salary_paise / 100).toLocaleString("en-IN")}
+            </p>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function AccountingOverviewWidget({ school }: { school: ActiveSchoolContext }) {
+  const [data, setData] = useState<{
+    revenue_paise: number;
+    expenses_paise: number;
+    net_profit_paise: number;
+    accounts_receivable_paise: number;
+  } | null>(null);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let alive = true;
+    api<{
+      revenue_paise: number;
+      expenses_paise: number;
+      net_profit_paise: number;
+      accounts_receivable_paise: number;
+    }>("/accounting/overview")
+      .then((res) => alive && setData(res))
+      .catch((e) => alive && setError((e as Error).message));
+    return () => {
+      alive = false;
+    };
+  }, [school.id]);
+
+  return (
+    <section className="panel grid gap-3 content-start">
+      <SectionHeader
+        title="Accounting & ledgers"
+        action={
+          <Link href="/accounting" className="text-xs">
+            Open accounting
+          </Link>
+        }
+      />
+      {error && <p className="text-xs text-danger">{error}</p>}
+      {!error && !data && <p className="text-xs text-muted">Loading ledgers…</p>}
+      {data && (
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-sm">
+          <div>
+            <p className="text-muted text-xs">Revenue</p>
+            <p className="text-lg font-semibold">
+              ₹{Math.round(data.revenue_paise / 100).toLocaleString("en-IN")}
+            </p>
+          </div>
+          <div>
+            <p className="text-muted text-xs">Expenses</p>
+            <p className="text-lg font-semibold">
+              ₹{Math.round(data.expenses_paise / 100).toLocaleString("en-IN")}
+            </p>
+          </div>
+          <div>
+            <p className="text-muted text-xs">Net profit</p>
+            <p className="text-lg font-semibold">
+              ₹{Math.round(data.net_profit_paise / 100).toLocaleString("en-IN")}
+            </p>
+          </div>
+          <div>
+            <p className="text-muted text-xs">Receivables</p>
+            <p className="text-lg font-semibold">
+              ₹{Math.round(data.accounts_receivable_paise / 100).toLocaleString("en-IN")}
+            </p>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function BranchOverviewWidget({ school }: { school: ActiveSchoolContext }) {
+  const [data, setData] = useState<{
+    branches: Array<{
+      branch_id: string;
+      name: string;
+      active_enrollments: number;
+    }>;
+  } | null>(null);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let alive = true;
+    api<{
+      branches: Array<{
+        branch_id: string;
+        name: string;
+        active_enrollments: number;
+      }>;
+    }>("/branches/analytics")
+      .then((res) => alive && setData(res))
+      .catch((e) => alive && setError((e as Error).message));
+    return () => {
+      alive = false;
+    };
+  }, [school.id]);
+
+  return (
+    <section className="panel grid gap-3 content-start">
+      <SectionHeader
+        title="Branch operations"
+        action={
+          <Link href="/branches" className="text-xs">
+            Open branches
+          </Link>
+        }
+      />
+      {error && <p className="text-xs text-danger">{error}</p>}
+      {!error && !data && <p className="text-xs text-muted">Loading branches…</p>}
+      {data && (
+        <div className="grid gap-2 text-sm">
+          <p className="text-xs text-muted">
+            {data.branches.length} active branch{data.branches.length === 1 ? "" : "es"}
+          </p>
+          <div className="divide-y divide-border rounded-xl border border-border bg-[var(--card)]">
+            {data.branches.slice(0, 4).map((b) => (
+              <div
+                key={b.branch_id}
+                className="flex items-center justify-between gap-2 px-3 py-2"
+              >
+                <span className="font-medium truncate">{b.name}</span>
+                <span className="text-xs text-muted shrink-0">
+                  {b.active_enrollments} active
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
+
 export function DashboardWidgetCard({
   widgetId,
   title,
@@ -1290,6 +1622,9 @@ export function DashboardWidgetCard({
       {widgetId === "finance_overview" && (
         <FinanceOverviewWidget school={school} />
       )}
+      {widgetId === "learning_progress" && (
+        <LearningProgressWidget school={school} />
+      )}
       {widgetId === "licence_overview" && (
         <LicenceOverviewWidget school={school} />
       )}
@@ -1301,6 +1636,18 @@ export function DashboardWidgetCard({
       )}
       {widgetId === "garage_overview" && (
         <GarageOverviewWidget school={school} />
+      )}
+      {widgetId === "simulator_overview" && (
+        <SimulatorOverviewWidget school={school} />
+      )}
+      {widgetId === "payroll_overview" && (
+        <PayrollOverviewWidget school={school} />
+      )}
+      {widgetId === "accounting_overview" && (
+        <AccountingOverviewWidget school={school} />
+      )}
+      {widgetId === "branch_overview" && (
+        <BranchOverviewWidget school={school} />
       )}
       {widgetId === "referral_overview" && (
         <ReferralOverviewWidget school={school} />

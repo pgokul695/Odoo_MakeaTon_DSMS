@@ -48,15 +48,15 @@ export function Drawer({
         aria-modal="true"
         aria-labelledby="drawer-title"
         tabIndex={-1}
-        className="w-full max-w-md bg-surface border-l border-border h-full overflow-y-auto p-6 flex flex-col gap-5 shadow-xl"
+        className="w-full max-w-md min-w-0 bg-surface border-l border-border h-full overflow-y-auto overflow-x-hidden p-4 sm:p-6 flex flex-col gap-5 shadow-xl"
       >
-        <div className="flex items-start justify-between gap-3 border-b border-border pb-4">
-          <div>
-            <h2 id="drawer-title" className="text-xl font-semibold">
+        <div className="flex items-start justify-between gap-3 border-b border-border pb-4 min-w-0">
+          <div className="min-w-0">
+            <h2 id="drawer-title" className="text-xl font-semibold break-words">
               {title}
             </h2>
             {description && (
-              <p className="text-sm text-muted mt-1">{description}</p>
+              <p className="text-sm text-muted mt-1 break-words">{description}</p>
             )}
           </div>
           <button
@@ -68,7 +68,7 @@ export function Drawer({
             <X size={20} />
           </button>
         </div>
-        <div className="flex-1">{children}</div>
+        <div className="flex-1 min-w-0 overflow-x-hidden">{children}</div>
       </div>
     </div>
   );
