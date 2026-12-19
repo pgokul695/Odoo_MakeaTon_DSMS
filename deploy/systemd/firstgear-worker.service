@@ -1,10 +1,23 @@
 [Unit]
-Description=FirstGear Scheduling Recovery & Reminder Worker (Single Cycle)
-After=network.target postgresql.service
+Description=FirstGear Scheduling & Recovery Worker
+After=network.target postgresql.service firstgear-backend.service
+Wants=firstgear-backend.service
+PartOf=firstgear.target
 
 [Service]
-Type=oneshot
+Type=simple
 User=firstgear
+Group=firstgear
 WorkingDirectory=/opt/firstgear/backend
 EnvironmentFile=/etc/firstgear/backend.env
-ExecStart=/opt/firstgear/backend/.venv/bin/python -m app.worker --once
+ExecStart=/opt/firstgear/backend/.venv/bin/python -m app.worker --interval 30
+Restart=on-failure
+RestartSec=5
+TimeoutStartSec=30
+TimeoutStopSec=20
+KillSignal=SIGTERM
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=firstgear.target

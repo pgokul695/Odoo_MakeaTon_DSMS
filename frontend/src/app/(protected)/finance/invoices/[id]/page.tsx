@@ -9,7 +9,7 @@ import { Dialog } from "../../../../../components/ui/Dialog";
 import { FormField } from "../../../../../components/ui/FormLayout";
 import { RecordWorkspace } from "../../../../../components/ui/RecordWorkspace";
 import { StatusBadge } from "../../../../../components/ui/StatusBadge";
-import { api } from "../../../../../lib/api";
+import { API_BASE, api } from "../../../../../lib/api";
 import {
   openRazorpayCheckout,
   RazorpayCheckoutCancelledError,
@@ -122,8 +122,7 @@ export default function InvoiceWorkspacePage() {
   // Receipt viewer modal state
   const [receipt, setReceipt] = useState<ReceiptData | null>(null);
 
-  const apiBase =
-    process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api/v1";
+  const apiBase = API_BASE;
 
   const load = useCallback(async () => {
     if (!school || !id) return;
