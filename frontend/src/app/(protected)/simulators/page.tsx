@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useWorkspace } from "../../../components/WorkspaceContext";
 import { EChart } from "../../../components/reports/EChart";
 import { Dialog } from "../../../components/ui/Dialog";
@@ -62,11 +62,20 @@ export default function SimulatorsPage() {
   const school = workspace?.active_school;
   const enabled = Boolean(school?.enabled_extensions.includes("simulator"));
   const selectedBranchId = workspace?.workspace_preferences.selected_branch_id ?? null;
+  const seqRef = useRef(0);
+  const lastBranchRef = useRef<string | null>(selectedBranchId);
 
   const [bays, setBays] = useState<Bay[]>([]);
   const [sessions, setSessions] = useState<SessionRow[]>([]);
   const [sessionsTotal, setSessionsTotal] = useState(0);
   const [sessionPage, setSessionPage] = useState(1);
+
+  useEffect(() => {
+    if (lastBranchRef.current !== selectedBranchId) {
+      lastBranchRef.current = selectedBranchId;
+      setSessionPage(1);
+    }
+  }, [selectedBranchId]);
   const [statusFilter, setStatusFilter] = useState("");
   const [analytics, setAnalytics] = useState<SimAnalytics | null>(null);
   const [learners, setLearners] = useState<LearnerOption[]>([]);
@@ -105,6 +114,7 @@ export default function SimulatorsPage() {
       setLoading(false);
       return;
     }
+    const seq = ++seqRef.current;
     setLoading(true);
     setError("");
     try {
@@ -125,6 +135,7 @@ export default function SimulatorsPage() {
         api<{ items: LearnerOption[] }>(`/schools/${school.id}/learners/paged?page_size=100`),
         api<{ items: InstructorOption[] }>(`/schools/${school.id}/instructors/paged?page_size=100`),
       ]);
+      if (seq !== seqRef.current) return;
       setBays(b.items);
       setSessions(s.items);
       setSessionsTotal(s.total);
@@ -132,9 +143,9 @@ export default function SimulatorsPage() {
       setLearners(lRes.items);
       setInstructors(iRes.items);
     } catch (e) {
-      setError((e as Error).message);
+      if (seq === seqRef.current) setError((e as Error).message);
     } finally {
-      setLoading(false);
+      if (seq === seqRef.current) setLoading(false);
     }
   }, [school, enabled, selectedBranchId, sessionPage, statusFilter]);
 

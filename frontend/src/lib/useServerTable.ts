@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "./api";
+import { useWorkspace } from "../components/WorkspaceContext";
 
 export type PagedResponse<T> = {
   items: T[];
@@ -17,6 +18,7 @@ export type PagedResponse<T> = {
 export function useServerTable<T>({
   endpoint,
   schoolId,
+  branchId,
   defaultSortBy = "name",
   defaultSortDir = "asc",
   defaultPageSize = 25,
@@ -25,12 +27,18 @@ export function useServerTable<T>({
 }: {
   endpoint: string | null;
   schoolId: string | undefined;
+  branchId?: string | null;
   defaultSortBy?: string;
   defaultSortDir?: "asc" | "desc";
   defaultPageSize?: number;
   initialFilters?: Record<string, string>;
   enabled?: boolean;
 }) {
+  const { workspace } = useWorkspace();
+  const activeBranchId =
+    branchId !== undefined
+      ? branchId
+      : (workspace?.workspace_preferences.selected_branch_id ?? null);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(defaultPageSize);
   const [searchInput, setSearchInput] = useState("");
@@ -49,17 +57,28 @@ export function useServerTable<T>({
 
   const seqRef = useRef(0);
   const lastSchoolRef = useRef<string | undefined>(schoolId);
+  const lastBranchRef = useRef<string | null>(activeBranchId);
 
   // Clear stale rows immediately when active school changes
   useEffect(() => {
     if (lastSchoolRef.current !== schoolId) {
       lastSchoolRef.current = schoolId;
+      lastBranchRef.current = activeBranchId;
       setRows([]);
       setTotal(0);
       setPage(1);
       setError("");
     }
-  }, [schoolId]);
+  }, [schoolId, activeBranchId]);
+
+  // Reset pagination to page 1 when active branch changes (retaining compatible search/filters)
+  useEffect(() => {
+    if (lastBranchRef.current !== activeBranchId) {
+      lastBranchRef.current = activeBranchId;
+      setPage(1);
+      setError("");
+    }
+  }, [activeBranchId]);
 
   // Debounce search by 300ms
   useEffect(() => {
@@ -122,6 +141,7 @@ export function useServerTable<T>({
     enabled,
     endpoint,
     schoolId,
+    activeBranchId,
     page,
     pageSize,
     sortBy,

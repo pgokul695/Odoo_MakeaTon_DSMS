@@ -512,6 +512,11 @@ export default function DashboardPage() {
 
                 <div className="min-w-0">
                   <DashboardWidgetCard
+                    key={
+                      id === "quick_links"
+                        ? `${school.id}:${id}`
+                        : `${school.id}:${prefs?.selected_branch_id ?? "all"}:${id}`
+                    }
                     widgetId={id}
                     title={def.title}
                     school={school}

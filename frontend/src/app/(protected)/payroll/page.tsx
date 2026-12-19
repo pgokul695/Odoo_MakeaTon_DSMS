@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useWorkspace } from "../../../components/WorkspaceContext";
 import { EChart } from "../../../components/reports/EChart";
 import { api } from "../../../lib/api";
@@ -112,6 +112,9 @@ export default function PayrollPage() {
   const { workspace } = useWorkspace();
   const school = workspace?.active_school ?? null;
   const enabled = Boolean(school?.enabled_extensions.includes("payroll"));
+  const selectedBranchId = workspace?.workspace_preferences.selected_branch_id ?? null;
+  const seqRef = useRef(0);
+  const lastBranchRef = useRef<string | null>(selectedBranchId);
 
   const [tab, setTab] = useState<"runs" | "staff">("runs");
   const [overview, setOverview] = useState<Overview | null>(null);
@@ -120,6 +123,13 @@ export default function PayrollPage() {
   const [profileQ, setProfileQ] = useState("");
   const [modeFilter, setModeFilter] = useState("");
   const [profilePage, setProfilePage] = useState(1);
+
+  useEffect(() => {
+    if (lastBranchRef.current !== selectedBranchId) {
+      lastBranchRef.current = selectedBranchId;
+      setProfilePage(1);
+    }
+  }, [selectedBranchId]);
   const [runs, setRuns] = useState<PayrollRun[]>([]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -162,6 +172,7 @@ export default function PayrollPage() {
 
   const load = useCallback(async () => {
     if (!school || !enabled) return;
+    const seq = ++seqRef.current;
     setError("");
     try {
       const pParams = new URLSearchParams({
@@ -178,12 +189,13 @@ export default function PayrollPage() {
         ),
         api<{ items: PayrollRun[] }>(`/schools/${school.id}/payroll/runs`),
       ]);
+      if (seq !== seqRef.current) return;
       setOverview(ovRes);
       setProfiles(pRes.items);
       setProfilesTotal(pRes.total);
       setRuns(rRes.items);
     } catch (e) {
-      setError((e as Error).message);
+      if (seq === seqRef.current) setError((e as Error).message);
     }
   }, [school, enabled, profilePage, profileQ, modeFilter]);
 

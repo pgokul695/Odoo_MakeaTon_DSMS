@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useWorkspace } from "../../../components/WorkspaceContext";
 import { EChart } from "../../../components/reports/EChart";
 import { api } from "../../../lib/api";
@@ -144,6 +144,8 @@ export default function AccountingPage() {
   const school = workspace?.active_school ?? null;
   const enabled = Boolean(school?.enabled_extensions.includes("accounting_advanced"));
   const selectedBranchId = workspace?.workspace_preferences.selected_branch_id ?? null;
+  const seqRef = useRef(0);
+  const lastBranchRef = useRef<string | null>(selectedBranchId);
 
   const [tab, setTab] = useState<
     "overview" | "coa" | "journals" | "ledger" | "tb" | "statements" | "ageing" | "cash" | "reconcile"
@@ -156,6 +158,13 @@ export default function AccountingPage() {
   const [journalTotal, setJournalTotal] = useState(0);
   const [journalQ, setJournalQ] = useState("");
   const [journalPage, setJournalPage] = useState(1);
+
+  useEffect(() => {
+    if (lastBranchRef.current !== selectedBranchId) {
+      lastBranchRef.current = selectedBranchId;
+      setJournalPage(1);
+    }
+  }, [selectedBranchId]);
   const [ledgerAcct, setLedgerAcct] = useState("1010");
   const [ledger, setLedger] = useState<LedgerResponse | null>(null);
   const [tb, setTb] = useState<TrialBalance | null>(null);
@@ -177,6 +186,7 @@ export default function AccountingPage() {
 
   const load = useCallback(async () => {
     if (!school || !enabled) return;
+    const seq = ++seqRef.current;
     setError("");
     try {
       const bq = selectedBranchId ? `?branch_id=${selectedBranchId}` : "";
@@ -207,6 +217,7 @@ export default function AccountingPage() {
           api<CashBankResponse>(`/schools/${school.id}/accounting/cash-bank`),
           api<ReconciliationResponse>(`/schools/${school.id}/accounting/reconciliation`),
         ]);
+      if (seq !== seqRef.current) return;
       setOverview(ovRes);
       setGst(gRes);
       setCoa(cRes.items);
@@ -220,7 +231,7 @@ export default function AccountingPage() {
       setCashBank(cbRes);
       setReconcile(recRes);
     } catch (e) {
-      setError((e as Error).message);
+      if (seq === seqRef.current) setError((e as Error).message);
     }
   }, [school, enabled, selectedBranchId, journalPage, journalQ, ledgerAcct]);
 
