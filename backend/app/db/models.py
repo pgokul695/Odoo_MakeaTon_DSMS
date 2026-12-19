@@ -41,6 +41,11 @@ class School(Base):
     name: Mapped[str]
     timezone: Mapped[str]
     registration: Mapped[bool] = col(default=False)
+    location_label: Mapped[str | None]
+    latitude: Mapped[float | None]
+    longitude: Mapped[float | None]
+    location_source: Mapped[str | None]
+    location_updated_at: Mapped[datetime | None]
 
 
 class Tenant:
@@ -83,6 +88,11 @@ class Instructor(Profile, Base):
     working_days: Mapped[list] = col(JSON, default=list)
     preferred_shifts: Mapped[list] = col(JSON, default=list)
     service_areas: Mapped[list] = col(JSON, default=list)
+    location_label: Mapped[str | None]
+    latitude: Mapped[float | None]
+    longitude: Mapped[float | None]
+    location_source: Mapped[str | None]
+    location_updated_at: Mapped[datetime | None]
     notes: Mapped[str | None]
     __table_args__ = (
         member_fk("member_id"),
@@ -105,6 +115,11 @@ class Learner(Profile, Base):
     driving_licence_status: Mapped[str] = col(default="none", server_default="none")
     pickup_required: Mapped[bool] = col(default=False, server_default="false")
     pickup_address: Mapped[str | None]
+    location_label: Mapped[str | None]
+    latitude: Mapped[float | None]
+    longitude: Mapped[float | None]
+    location_source: Mapped[str | None]
+    location_updated_at: Mapped[datetime | None]
     notes: Mapped[str | None]
     __table_args__ = (
         member_fk("member_id"),
@@ -708,6 +723,11 @@ class Vehicle(Tenant, Base):
         default="MANUAL_ENTRY", server_default="MANUAL_ENTRY"
     )
     synthetic: Mapped[bool] = col(default=False, server_default="false")
+    location_label: Mapped[str | None]
+    latitude: Mapped[float | None]
+    longitude: Mapped[float | None]
+    location_source: Mapped[str | None]
+    location_updated_at: Mapped[datetime | None]
     notes: Mapped[str | None]
     updated: Mapped[datetime] = col(server_default=func.now(), onupdate=func.now())
     __table_args__ = (
@@ -941,6 +961,11 @@ class ChallanRecord(Tenant, Base):
         default="MANUAL_ENTRY", server_default="MANUAL_ENTRY"
     )
     synthetic: Mapped[bool] = col(default=False, server_default="false")
+    location_label: Mapped[str | None]
+    latitude: Mapped[float | None]
+    longitude: Mapped[float | None]
+    location_source: Mapped[str | None]
+    location_updated_at: Mapped[datetime | None]
     notes: Mapped[str | None]
     __table_args__ = (
         UniqueConstraint("school_id", "challan_number"),
@@ -958,3 +983,23 @@ class ResourceDomainEvent(Tenant, Base):
     resource_type: Mapped[str]
     resource_id: Mapped[UUID]
     payload: Mapped[dict] = col(JSON, default=dict)
+
+
+class TravelMatrixCache(Base):
+    __tablename__ = "travel_matrix_cache"
+    origin_key: Mapped[str]
+    dest_key: Mapped[str]
+    origin_lat: Mapped[float]
+    origin_lon: Mapped[float]
+    dest_lat: Mapped[float]
+    dest_lon: Mapped[float]
+    profile: Mapped[str]
+    provider: Mapped[str]
+    distance_m: Mapped[int | None]
+    duration_s: Mapped[int | None]
+    is_approximate: Mapped[bool] = col(default=False, server_default="false")
+    unreachable: Mapped[bool] = col(default=False, server_default="false")
+    retrieved_at: Mapped[datetime] = col(server_default=func.now())
+    __table_args__ = (
+        UniqueConstraint("origin_key", "dest_key", "profile", "provider"),
+    )

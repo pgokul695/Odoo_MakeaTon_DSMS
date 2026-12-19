@@ -25,6 +25,7 @@ CORE_CAPABILITIES: tuple[str, ...] = (
     "core.transport",
     "core.availability",
     "core.fleet",
+    "core.routing_optimization",
 )
 
 ROLE_PERMISSIONS: dict[str, set[str]] = {
@@ -55,6 +56,8 @@ ROLE_PERMISSIONS: dict[str, set[str]] = {
         "fleet.incidents.report",
         "fleet.expenses.manage",
         "fleet.restrictions.resolve",
+        "routing.preview",
+        "routing.manage",
         "enrollments.read",
         "enrollments.write",
         "enrollments.approve",
@@ -98,6 +101,8 @@ ROLE_PERMISSIONS: dict[str, set[str]] = {
         "fleet.incidents.report",
         "fleet.expenses.manage",
         "fleet.restrictions.resolve",
+        "routing.preview",
+        "routing.manage",
         "enrollments.read",
         "enrollments.write",
         "enrollments.approve",
@@ -136,6 +141,8 @@ ROLE_PERMISSIONS: dict[str, set[str]] = {
         "fleet.incidents.report",
         "fleet.expenses.manage",
         "fleet.restrictions.resolve",
+        "routing.preview",
+        "routing.manage",
         "enrollments.read",
         "enrollments.write",
         "enrollments.approve",

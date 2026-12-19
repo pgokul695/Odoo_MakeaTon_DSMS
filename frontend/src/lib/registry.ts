@@ -10,6 +10,7 @@ export type ActionIconId =
   | "courses"
   | "availability"
   | "fleet"
+  | "route_preview"
   | "garage"
   | "referrals"
   | "documents"
@@ -139,6 +140,18 @@ export const ACTION_REGISTRY: RegistryEntry[] = [
     requiredCapabilities: ["core.fleet"],
     contexts: ["sidebar", "mobile_nav", "quick_link", "command_palette"],
     mobilePrimary: true,
+  },
+  {
+    id: "route_preview",
+    label: "Route preview",
+    description: "Fleet route optimization preview and deadhead benchmarks",
+    category: "Navigation",
+    icon: "route_preview",
+    href: "/route-preview",
+    keywords: ["routing", "optimization", "vrp", "or-tools", "deadhead", "benchmark"],
+    requiredPermissions: ["routing.preview"],
+    requiredCapabilities: ["core.routing_optimization"],
+    contexts: ["sidebar", "quick_link", "command_palette"],
   },
   {
     id: "garage",

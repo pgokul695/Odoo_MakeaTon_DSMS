@@ -22,6 +22,11 @@ class Settings(BaseSettings):
     password_reset_expire_minutes: PositiveInt = 30
     morth_api_base_url: str = "http://localhost:8001"
     default_timezone: str = "Asia/Kolkata"
+    osrm_base_url: str = ""
+    routing_matrix_ttl_hours: PositiveInt = 168
+    routing_fallback_circuity: float = 1.35
+    routing_car_speed_kmh: float = 28.0
+    routing_scooter_speed_kmh: float = 24.0
 
     def model_post_init(self, context):
         ZoneInfo(self.default_timezone)

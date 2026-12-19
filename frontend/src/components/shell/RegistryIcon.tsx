@@ -11,6 +11,7 @@ import {
   LayoutDashboard,
   MessageSquarePlus,
   RotateCcw,
+  Route,
   Search,
   Settings,
   Share2,
@@ -47,6 +48,8 @@ export function RegistryIcon({
       return <CalendarClock size={size} aria-hidden />;
     case "fleet":
       return <CarFront size={size} aria-hidden />;
+    case "route_preview":
+      return <Route size={size} aria-hidden />;
     case "garage":
       return <Wrench size={size} aria-hidden />;
     case "referrals":
