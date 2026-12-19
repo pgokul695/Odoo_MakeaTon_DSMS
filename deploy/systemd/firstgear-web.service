@@ -1,0 +1,15 @@
+[Unit]
+Description=FirstGear Next.js Frontend
+After=network.target firstgear-api.service
+
+[Service]
+Type=simple
+User=firstgear
+WorkingDirectory=/opt/firstgear/frontend
+EnvironmentFile=/etc/firstgear/frontend.env
+ExecStart=/usr/bin/npm run start -- --hostname 127.0.0.1 --port 3000
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

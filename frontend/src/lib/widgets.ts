@@ -237,19 +237,23 @@ export function getDefaultWidgetOrder(
   } else if (roles.has("instructor")) {
     preset = [
       "quick_links",
+      "action_centre",
       "schedule_overview",
+      "learning_progress",
       "availability_overview",
       "fleet_overview",
       "linked_learners",
       "referral_overview",
-      "action_centre",
       "notifications_summary",
     ];
   } else if (roles.has("parent") || roles.has("student")) {
     preset = [
       "quick_links",
       "schedule_overview",
+      "learning_progress",
+      "licence_overview",
       "enrollment_overview",
+      "finance_overview",
       "linked_learners",
       "action_centre",
       "notifications_summary",

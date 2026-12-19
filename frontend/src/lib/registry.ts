@@ -14,6 +14,7 @@ export type ActionIconId =
   | "finance"
   | "learning"
   | "licences"
+  | "reports"
   | "route_preview"
   | "garage"
   | "referrals"
@@ -81,7 +82,7 @@ export const ACTION_REGISTRY: RegistryEntry[] = [
     category: "Navigation",
     icon: "enrollments",
     href: "/enrollments",
-    keywords: ["admission", "joining", "agreement", "consent", "active"],
+    keywords: ["admission", "joining", "agreement", "consent", "active", "add student", "new student"],
     requiredPermissions: ["enrollments.read"],
     requiredCapabilities: ["core.enrollments"],
     contexts: ["sidebar", "mobile_nav", "quick_link", "command_palette"],
@@ -152,7 +153,7 @@ export const ACTION_REGISTRY: RegistryEntry[] = [
     category: "Navigation",
     icon: "finance",
     href: "/finance",
-    keywords: ["invoices", "payments", "razorpay", "upi", "cash", "receipts", "billing"],
+    keywords: ["invoices", "payments", "razorpay", "upi", "cash", "record payment", "receipts", "billing"],
     requiredPermissions: ["finance.pay.self"],
     requiredCapabilities: ["core.finance"],
     contexts: ["sidebar", "mobile_nav", "quick_link", "command_palette"],
@@ -165,7 +166,7 @@ export const ACTION_REGISTRY: RegistryEntry[] = [
     category: "Navigation",
     icon: "learning",
     href: "/learning",
-    keywords: ["competency", "assessment", "quiz", "mock test", "road signs", "readiness"],
+    keywords: ["competency", "assessment", "quiz", "mock test", "road signs", "readiness", "parking practice"],
     requiredPermissions: ["learning.read"],
     requiredCapabilities: ["core.learning"],
     contexts: ["sidebar", "mobile_nav", "quick_link", "command_palette"],
@@ -178,9 +179,21 @@ export const ACTION_REGISTRY: RegistryEntry[] = [
     category: "Navigation",
     icon: "licences",
     href: "/licences",
-    keywords: ["rto", "sarathi", "learner licence", "driving test", "certificate", "form 5"],
+    keywords: ["rto", "sarathi", "learner licence", "licence expiring", "licence compliance", "driving test", "certificate", "form 5"],
     requiredPermissions: ["licences.read"],
     requiredCapabilities: ["core.licences"],
+    contexts: ["sidebar", "quick_link", "command_palette"],
+  },
+  {
+    id: "reports",
+    label: "Reports & BI",
+    description: "Owner analytics, capacity planning, optimization benchmarks, and CSV exports",
+    category: "Navigation",
+    icon: "reports",
+    href: "/reports",
+    keywords: ["analytics", "reports", "kpi", "revenue", "utilization", "capacity", "benchmark", "csv"],
+    requiredPermissions: ["analytics.read"],
+    requiredCapabilities: ["core.analytics"],
     contexts: ["sidebar", "quick_link", "command_palette"],
   },
   {
@@ -190,7 +203,7 @@ export const ACTION_REGISTRY: RegistryEntry[] = [
     category: "Navigation",
     icon: "fleet",
     href: "/fleet",
-    keywords: ["vehicles", "cars", "scooters", "insurance", "puc", "breakdown", "challan"],
+    keywords: ["vehicles", "cars", "scooters", "insurance", "puc", "breakdown", "car broken", "report breakdown", "challan"],
     requiredPermissions: ["fleet.read"],
     requiredCapabilities: ["core.fleet"],
     contexts: ["sidebar", "mobile_nav", "quick_link", "command_palette"],
@@ -215,7 +228,7 @@ export const ACTION_REGISTRY: RegistryEntry[] = [
     category: "Navigation",
     icon: "garage",
     href: "/garage",
-    keywords: ["workshop", "mechanic", "work orders", "repairs", "parts", "inventory"],
+    keywords: ["workshop", "mechanic", "work orders", "pending repair", "repairs", "parts", "inventory"],
     requiredPermissions: ["garage.read"],
     requiredCapabilities: ["garage.work_orders"],
     contexts: ["sidebar", "mobile_nav", "quick_link", "command_palette"],

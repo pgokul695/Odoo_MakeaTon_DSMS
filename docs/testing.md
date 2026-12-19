@@ -15,6 +15,8 @@ TEST_DATABASE_URL='postgresql+psycopg://driving_school_test:YOUR_TEST_PASSWORD@l
 - `backend/tests/test_phase3.py`: Paged user directory, extended learner/instructor profiles, CRM enquiry lifecycle & duplicate detection, overdue follow-ups & Action Centre items, trial requests, referral attribution & conversion rate, course price snapshot preservation, transactional enquiry conversion, electronic agreement acknowledgement, private document upload/review, and guardian document-access permissions.
 - `backend/tests/test_phase3_1.py`: Multi-role filtering, deterministic sorting, school-wide group counts, bulk membership status & role operations (owner/self/last-admin/cross-school protection), paged invitations, bulk resend/revoke with cooldown enforcement, and `users_view_prefs` persistence.
 - `backend/tests/test_phase4.py`: `MockTransportProvider` VAHAN/SARATHI/eChallan lookups, idempotent reconciliation, fault handling, cross-school isolation, real Poppler `pdftotext` extraction, OCR fallback fixture, and human field-level review.
+- `backend/tests/test_phase5.py`, `test_phase5_1.py`, `test_phase6.py`, `test_phase7.py`, `test_phase8.py`: Courses, fleet, garage extension, route optimization, concurrent scheduling & recovery, Razorpay & cash custody, competencies, mock tests, readiness, and licence lifecycle.
+- `backend/tests/test_phase9.py`: Analytics overview, capacity planning, optimization comparison, scoped CSV export, `/health` & `/system/status`, and document extraction review syncing `LicenceJourney`.
 
 ## Alembic Migration Verification
 

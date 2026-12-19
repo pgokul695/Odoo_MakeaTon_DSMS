@@ -1,4 +1,8 @@
 from collections import deque
+from datetime import datetime, timezone
+import json
+import logging
+import shutil
 from time import monotonic
 from uuid import uuid4
 
@@ -6,11 +10,16 @@ from fastapi import FastAPI, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from sqlalchemy import func, select, text
 from sqlalchemy.exc import IntegrityError
 
 from app.core.config import settings
-from app.core.security import correlation
+from app.core.permissions import Member, roles
+from app.core.security import correlation, require
+from app.db.models import DocumentProcessingJob, ScheduleRecoveryCase
+from app.db.session import DB, engine
 from app.modules import (
+    analytics,
     auth,
     availability,
     compensation,
@@ -61,15 +70,61 @@ for router in [
     compensation.router,
     learning.router,
     licences.router,
+    analytics.router,
 ]:
     app.include_router(router, prefix="/api/v1")
+
+logger = logging.getLogger("firstgear.api")
+if not logger.handlers:
+    handler = logging.StreamHandler()
+    handler.setFormatter(logging.Formatter("%(message)s"))
+    logger.addHandler(handler)
+    logger.setLevel(logging.INFO)
 
 
 @app.get("/health")
 def health(response: Response):
     if settings.app_env == "development" and settings.email_provider == "development":
         response.headers["X-Local-Outbox"] = "enabled"
-    return {"status": "ok"}
+    db_status = "ok"
+    try:
+        with engine.connect() as conn:
+            conn.execute(text("SELECT 1"))
+    except Exception:
+        db_status = "error"
+    return {
+        "status": "ok" if db_status == "ok" else "degraded",
+        "database": db_status,
+        "worker_mode": "native",
+    }
+
+
+@app.get("/api/v1/schools/{school_id}/system/status")
+def system_status(db: DB, m: Member):
+    require(roles(db, m) & {"owner", "admin"}, 403, "System status restricted to owner or admin")
+    pending_jobs = db.scalar(
+        select(func.count(DocumentProcessingJob.id)).filter(
+            DocumentProcessingJob.school_id == m.school_id,
+            DocumentProcessingJob.status.in_(["PENDING", "FAILED"]),
+        )
+    ) or 0
+    pending_recovery = db.scalar(
+        select(func.count(ScheduleRecoveryCase.id)).filter(
+            ScheduleRecoveryCase.school_id == m.school_id,
+            ScheduleRecoveryCase.status == "OPEN",
+        )
+    ) or 0
+    return {
+        "database": "ok",
+        "email_provider": settings.email_provider,
+        "payment_provider": settings.payment_provider,
+        "razorpay_mode": settings.razorpay_mode,
+        "ocr_pdftotext_available": shutil.which("pdftotext") is not None,
+        "ocr_tesseract_available": shutil.which("tesseract") is not None,
+        "osrm_configured": bool(settings.osrm_base_url),
+        "pending_or_failed_doc_jobs": pending_jobs,
+        "open_recovery_cases": pending_recovery,
+    }
 
 
 @app.exception_handler(RequestValidationError)
@@ -112,9 +167,25 @@ async def protect(request: Request, call_next):
                 headers={"Retry-After": "60"},
             )
         attempts.append((now, ip))
+    started = monotonic()
     response = await call_next(request)
+    duration_ms = round((monotonic() - started) * 1000.0, 2)
     response.headers["X-Request-ID"] = str(rid)
     response.headers["Cache-Control"] = "no-store"
+    logger.info(
+        json.dumps(
+            {
+                "timestamp": datetime.now(timezone.utc).isoformat(),
+                "severity": "INFO" if response.status_code < 500 else "ERROR",
+                "request_id": str(rid),
+                "service": "firstgear-api",
+                "method": request.method,
+                "path": request.url.path,
+                "status_code": response.status_code,
+                "duration_ms": duration_ms,
+            }
+        )
+    )
     return response
 
 

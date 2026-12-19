@@ -1,0 +1,15 @@
+[Unit]
+Description=FirstGear Mock MoRTH Service (Internal Only)
+After=network.target
+
+[Service]
+Type=simple
+User=firstgear
+WorkingDirectory=/opt/firstgear/services/mock-morth
+EnvironmentFile=/etc/firstgear/morth.env
+ExecStart=/opt/firstgear/services/mock-morth/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8001
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

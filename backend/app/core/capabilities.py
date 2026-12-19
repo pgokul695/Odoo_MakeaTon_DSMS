@@ -30,6 +30,7 @@ CORE_CAPABILITIES: tuple[str, ...] = (
     "core.finance",
     "core.learning",
     "core.licences",
+    "core.analytics",
 )
 
 ROLE_PERMISSIONS: dict[str, set[str]] = {
@@ -77,6 +78,7 @@ ROLE_PERMISSIONS: dict[str, set[str]] = {
         "learning.manage",
         "licences.read",
         "licences.manage",
+        "analytics.read",
         "enrollments.read",
         "enrollments.write",
         "enrollments.approve",
@@ -137,6 +139,7 @@ ROLE_PERMISSIONS: dict[str, set[str]] = {
         "learning.manage",
         "licences.read",
         "licences.manage",
+        "analytics.read",
         "enrollments.read",
         "enrollments.write",
         "enrollments.approve",
@@ -192,6 +195,7 @@ ROLE_PERMISSIONS: dict[str, set[str]] = {
         "learning.manage",
         "licences.read",
         "licences.manage",
+        "analytics.read",
         "enrollments.read",
         "enrollments.write",
         "enrollments.approve",

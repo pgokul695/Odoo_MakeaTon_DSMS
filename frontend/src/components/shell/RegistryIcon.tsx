@@ -1,6 +1,7 @@
 import {
   Award,
   BadgeCheck,
+  BarChart3,
   Bell,
   Blocks,
   BookOpen,
@@ -58,6 +59,8 @@ export function RegistryIcon({
       return <Award size={size} aria-hidden />;
     case "licences":
       return <BadgeCheck size={size} aria-hidden />;
+    case "reports":
+      return <BarChart3 size={size} aria-hidden />;
     case "fleet":
       return <CarFront size={size} aria-hidden />;
     case "route_preview":

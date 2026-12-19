@@ -1,9 +1,11 @@
 import base64
 import binascii
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Literal, Protocol
 from uuid import UUID, uuid4
 
+from dateutil.relativedelta import relativedelta
 from fastapi import APIRouter, Query
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict, Field
@@ -19,6 +21,8 @@ from app.db.models import (
     Guardian,
     Learner,
     LearnerDocument,
+    LicenceJourney,
+    LicenceStatusHistory,
 )
 from app.db.session import DB
 from app.integrations.doc_processor import (
@@ -560,8 +564,68 @@ def review_extraction(
                 l_row.display_name = data.approved_fields["holder_name"].strip()
             if ext.document_type == "learner_licence" and data.approved_fields:
                 l_row.learner_licence_status = "active"
+                lj = db.scalar(
+                    select(LicenceJourney)
+                    .filter_by(school_id=m.school_id, learner_id=doc.learner_id)
+                    .order_by(LicenceJourney.updated.desc())
+                )
+                if lj:
+                    num = data.approved_fields.get("licence_number") or data.approved_fields.get("ll_number")
+                    if num:
+                        lj.ll_number = num.strip()
+                    issue_raw = data.approved_fields.get("issue_date")
+                    if issue_raw:
+                        for fmt in ("%Y-%m-%d", "%d/%m/%Y", "%d-%m-%Y"):
+                            try:
+                                parsed_issue = datetime.strptime(issue_raw.strip(), fmt).date()
+                                lj.ll_issue_date = parsed_issue
+                                lj.dl_earliest_eligible_date = parsed_issue + timedelta(days=lj.ll_waiting_days_rule)
+                                if not lj.ll_expiry_date:
+                                    lj.ll_expiry_date = parsed_issue + relativedelta(months=lj.ll_validity_months_rule)
+                                break
+                            except ValueError:
+                                continue
+                    exp_raw = data.approved_fields.get("expiry_date")
+                    if exp_raw:
+                        for fmt in ("%Y-%m-%d", "%d/%m/%Y", "%d-%m-%Y"):
+                            try:
+                                lj.ll_expiry_date = datetime.strptime(exp_raw.strip(), fmt).date()
+                                break
+                            except ValueError:
+                                continue
+                    if lj.stage in ("NOT_STARTED", "LL_APPLIED"):
+                        old_stage = lj.stage
+                        lj.stage = "LL_ISSUED"
+                        db.add(
+                            LicenceStatusHistory(
+                                school_id=m.school_id,
+                                journey_id=lj.id,
+                                from_stage=old_stage,
+                                to_stage="LL_ISSUED",
+                                changed_by_member_id=m.id,
+                                note="Updated from reviewed learner licence document",
+                            )
+                        )
             elif ext.document_type == "driving_licence" and data.approved_fields:
                 l_row.driving_licence_status = "active"
+                lj = db.scalar(
+                    select(LicenceJourney)
+                    .filter_by(school_id=m.school_id, learner_id=doc.learner_id)
+                    .order_by(LicenceJourney.updated.desc())
+                )
+                if lj and lj.stage != "DL_ISSUED":
+                    old_stage = lj.stage
+                    lj.stage = "DL_ISSUED"
+                    db.add(
+                        LicenceStatusHistory(
+                            school_id=m.school_id,
+                            journey_id=lj.id,
+                            from_stage=old_stage,
+                            to_stage="DL_ISSUED",
+                            changed_by_member_id=m.id,
+                            note="Updated from reviewed driving licence document",
+                        )
+                    )
 
     audit(
         db,
