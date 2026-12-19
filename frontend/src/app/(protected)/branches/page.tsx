@@ -315,19 +315,22 @@ export default function BranchesPage() {
 
       {analytics && displayedMetrics.length > 0 ? (
         <section className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-          <div className="panel grid gap-2">
-            <h2 className="text-sm font-semibold">Revenue, expenses &amp; profitability</h2>
-            <EChart option={revenueChartOption} height={260} />
-          </div>
-          <div className="panel grid gap-2">
-            <h2 className="text-sm font-semibold">Conversion &amp; resource utilization</h2>
-            <EChart option={utilizationChartOption} height={260} />
-          </div>
+          <EChart
+            title="Revenue, expenses & profitability"
+            option={revenueChartOption}
+            height={260}
+          />
+          <EChart
+            title="Conversion & resource utilization"
+            option={utilizationChartOption}
+            height={260}
+          />
           {growthChartOption ? (
-            <div className="panel grid gap-2">
-              <h2 className="text-sm font-semibold">6-month revenue growth by branch</h2>
-              <EChart option={growthChartOption} height={260} />
-            </div>
+            <EChart
+              title="6-month revenue growth by branch"
+              option={growthChartOption}
+              height={260}
+            />
           ) : null}
         </section>
       ) : null}

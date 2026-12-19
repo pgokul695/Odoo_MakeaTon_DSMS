@@ -351,10 +351,7 @@ export default function SimulatorsPage() {
       ) : null}
 
       {chartOption ? (
-        <section className="panel grid gap-2">
-          <h2 className="text-sm font-semibold">Simulator bay utilization</h2>
-          <EChart option={chartOption} height={220} />
-        </section>
+        <EChart title="Simulator bay utilization" option={chartOption} height={220} />
       ) : null}
 
       <section className="grid grid-cols-1 md:grid-cols-3 gap-4">

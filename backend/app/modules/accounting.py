@@ -282,8 +282,16 @@ def _account_balances(
 def get_accounting_overview(db: DB, m: Member, branch_id: UUID | None = Query(None)):
     _require_accounting_access(db, m)
     balances = _account_balances(db, m.school_id, branch_id=branch_id)
-    revenue = sum(b["balance_paise"] for b in balances if b["account_type"] == "REVENUE")
-    expenses = sum(b["balance_paise"] for b in balances if b["account_type"] == "EXPENSE")
+    revenue = sum(
+        (b["credit_paise"] - b["debit_paise"])
+        for b in balances
+        if b["account_type"] == "REVENUE"
+    )
+    expenses = sum(
+        (b["debit_paise"] - b["credit_paise"])
+        for b in balances
+        if b["account_type"] == "EXPENSE"
+    )
     cash_bank = sum(
         b["balance_paise"] for b in balances if b["account_code"] in ("1000", "1010")
     )
@@ -304,8 +312,16 @@ def get_accounting_overview(db: DB, m: Member, branch_id: UUID | None = Query(No
         n_y = y if m_idx < 12 else y + 1
         e_d = date(n_y, n_m, 1) - timedelta(days=1)
         m_bal = _account_balances(db, m.school_id, date_from=s_d, date_to=e_d, branch_id=branch_id)
-        m_rev = sum(b["balance_paise"] for b in m_bal if b["account_type"] == "REVENUE")
-        m_exp = sum(b["balance_paise"] for b in m_bal if b["account_type"] == "EXPENSE")
+        m_rev = sum(
+            (b["credit_paise"] - b["debit_paise"])
+            for b in m_bal
+            if b["account_type"] == "REVENUE"
+        )
+        m_exp = sum(
+            (b["debit_paise"] - b["credit_paise"])
+            for b in m_bal
+            if b["account_type"] == "EXPENSE"
+        )
         monthly_series.append(
             {
                 "month": f"{y:04d}-{m_idx:02d}",
@@ -606,8 +622,8 @@ def get_profit_and_loss(
     balances = _account_balances(db, m.school_id, date_from=date_from, date_to=date_to, branch_id=branch_id)
     rev_items = [b for b in balances if b["account_type"] == "REVENUE" and (b["debit_paise"] or b["credit_paise"])]
     exp_items = [b for b in balances if b["account_type"] == "EXPENSE" and (b["debit_paise"] or b["credit_paise"])]
-    tot_rev = sum(b["balance_paise"] for b in rev_items)
-    tot_exp = sum(b["balance_paise"] for b in exp_items)
+    tot_rev = sum((b["credit_paise"] - b["debit_paise"]) for b in rev_items)
+    tot_exp = sum((b["debit_paise"] - b["credit_paise"]) for b in exp_items)
     return {
         "revenue_items": rev_items,
         "expense_items": exp_items,
@@ -628,8 +644,14 @@ def get_balance_sheet(
     assets = [b for b in balances if b["account_type"] == "ASSET" and (b["debit_paise"] or b["credit_paise"])]
     liabilities = [b for b in balances if b["account_type"] == "LIABILITY" and (b["debit_paise"] or b["credit_paise"])]
     equity = [b for b in balances if b["account_type"] == "EQUITY" and (b["debit_paise"] or b["credit_paise"])]
-    net_income = sum(b["balance_paise"] for b in balances if b["account_type"] == "REVENUE") - sum(
-        b["balance_paise"] for b in balances if b["account_type"] == "EXPENSE"
+    net_income = sum(
+        (b["credit_paise"] - b["debit_paise"])
+        for b in balances
+        if b["account_type"] == "REVENUE"
+    ) - sum(
+        (b["debit_paise"] - b["credit_paise"])
+        for b in balances
+        if b["account_type"] == "EXPENSE"
     )
     tot_assets = sum(b["balance_paise"] for b in assets)
     tot_liab = sum(b["balance_paise"] for b in liabilities)

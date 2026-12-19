@@ -3,7 +3,9 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useWorkspace } from "../../../components/WorkspaceContext";
 import { EChart } from "../../../components/reports/EChart";
-import { API_BASE, api } from "../../../lib/api";
+import { api } from "../../../lib/api";
+
+const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api/v1";
 
 type Overview = {
   active_staff_count: number;
@@ -416,10 +418,7 @@ export default function PayrollPage() {
       ) : null}
 
       {chartOption ? (
-        <section className="panel grid gap-2">
-          <h2 className="text-sm font-semibold">Payroll history</h2>
-          <EChart option={chartOption} height={220} />
-        </section>
+        <EChart title="Payroll history" option={chartOption} height={220} />
       ) : null}
 
       <div className="flex gap-2">

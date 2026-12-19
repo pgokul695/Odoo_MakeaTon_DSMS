@@ -383,10 +383,11 @@ export default function AccountingPage() {
           </section>
 
           {trendOption ? (
-            <section className="panel grid gap-2">
-              <h2 className="text-sm font-semibold">6-month revenue, expense &amp; profit trend</h2>
-              <EChart option={trendOption} height={260} />
-            </section>
+            <EChart
+              title="6-month revenue, expense & profit trend"
+              option={trendOption}
+              height={260}
+            />
           ) : null}
 
           {gst ? (
