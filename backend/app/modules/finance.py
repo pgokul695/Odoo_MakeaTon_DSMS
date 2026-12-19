@@ -718,7 +718,7 @@ def list_invoices_paged(
     q: str = Query("", max_length=120),
     payment_status: str = Query(""),
     learner_id: UUID | None = None,
-    sort_by: Literal["created", "due_date", "total", "invoice_number"] = Query("created"),
+    sort_by: Literal["created", "issue_date", "due_date", "total", "invoice_number"] = Query("created"),
     sort_dir: Literal["asc", "desc"] = Query("desc"),
     page: int = Query(1, ge=1),
     page_size: int = Query(25, ge=1, le=100),
@@ -783,6 +783,7 @@ def list_invoices_paged(
         sort_dir,
         {
             "created": Invoice.created,
+            "issue_date": Invoice.issue_date,
             "due_date": Invoice.due_date,
             "total": Invoice.total_paise,
             "invoice_number": Invoice.invoice_number,
