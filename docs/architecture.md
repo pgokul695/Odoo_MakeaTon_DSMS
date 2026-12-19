@@ -134,4 +134,4 @@ flowchart TD
   Check -->|Denied| Select
 ```
 
-The server returns per-school permissions and invitation grants. Dashboard navigation consumes members.manage. Later extension capabilities can add permission strings without a frontend role switch. Each domain operation still validates its own membership, authority and relationships.
+The server returns per-school permissions, capabilities, and invitation grants. Phase 2 adds [frontend-architecture](frontend-architecture.md), [design-system](design-system.md), [extension-architecture](extension-architecture.md), [implementation-status](implementation-status.md), and [testing](testing.md). Each domain operation still validates its own membership, authority, capabilities, and relationships.

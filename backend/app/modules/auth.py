@@ -3,7 +3,9 @@ from uuid import UUID
 from fastapi import APIRouter, BackgroundTasks, Request, Response, HTTPException
 from sqlalchemy import select, update
 
+from app.core.capabilities import effective_capabilities, effective_permissions
 from app.core.permissions import Actor, can_grant, join, member, roles
+from app.modules.notifications import notify
 from app.core.security import (
     audit,
     current,
@@ -147,9 +149,8 @@ def me(db: DB, actor: Actor):
                 member=m.id,
                 roles=roles(db, m),
                 grants=can_grant(db, m),
-                permissions=["members.manage"]
-                if roles(db, m) & {"owner", "admin"}
-                else [],
+                permissions=effective_permissions(db, m),
+                capabilities=effective_capabilities(db, s.id),
             )
             for m, s in rows
         ],
@@ -267,6 +268,17 @@ def accept(data: Accept, request: Request, db: DB):
         audit(db, "email.verified", u, u)
     join(db, t.school_id, u, t.role, inviter)
     audit(db, "invitation.accepted", t, u, t.school_id)
+    notify(
+        db,
+        inviter.id,
+        "invitation.accepted",
+        f"Invitation accepted ({t.role})",
+        f"{u.name} joined as {t.role}.",
+        school_id=t.school_id,
+        route="/users",
+        entity_type="tokens",
+        entity_id=t.id,
+    )
     submit(db, t, "welcome", t.email)
     return {"ok": True}
 

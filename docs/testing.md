@@ -1,0 +1,41 @@
+# Testing & Verification Guide
+
+## Backend Tests (`backend/`)
+
+Requires a dedicated local PostgreSQL database whose name ends with `_test`:
+
+```sh
+cd backend
+TEST_DATABASE_URL='postgresql+psycopg://driving_school_test:YOUR_TEST_PASSWORD@localhost:5432/driving_school_test' uv run pytest -q
+```
+
+### Coverage
+- `backend/tests/test_foundation.py`: Authentication, registration, invitations, verification, password reset, CSRF/origin checks, school isolation, role grants, composite constraints, and Phase 1 preferences.
+- `backend/tests/test_phase2.py`: Global and school-scoped workspace preferences, invalid action/widget ID rejection, cross-school preference isolation, preference reset, global search scoping (owner vs parent vs instructor), extension registry/dependency/config validation (via isolated test-only fixture), notification authorization, and action-item empty state.
+
+## Alembic Migration Verification
+
+```sh
+cd backend
+uv run alembic upgrade head
+uv run alembic check
+# Optional disposable rollback verification:
+uv run alembic downgrade -1
+uv run alembic upgrade head
+```
+
+## Mock MoRTH Service Tests (`services/mock-morth/`)
+
+```sh
+cd services/mock-morth
+uv run pytest -q
+```
+
+## Frontend Checks (`frontend/`)
+
+```sh
+cd frontend
+npm run lint
+npm run typecheck
+npm run build
+```

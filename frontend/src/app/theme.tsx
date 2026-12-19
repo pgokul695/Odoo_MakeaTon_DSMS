@@ -1,7 +1,32 @@
 "use client";
 import { useEffect, useState } from "react";
 import { Sun, Moon, Monitor } from "lucide-react";
-import { savePreferences, Theme, Account } from "../lib/api";
+import {
+  savePreferences,
+  Theme,
+  Density,
+  ReducedMotionPref,
+  Account,
+} from "../lib/api";
+
+export function applyDensity(density: Density) {
+  document.documentElement.dataset.density = density;
+  try {
+    localStorage.setItem("density", density);
+  } catch {}
+}
+
+export function applyMotion(motion: ReducedMotionPref) {
+  document.documentElement.dataset.motion =
+    motion === "system"
+      ? matchMedia("(prefers-reduced-motion: reduce)").matches
+        ? "reduce"
+        : "no-preference"
+      : motion;
+  try {
+    localStorage.setItem("reduced_motion", motion);
+  } catch {}
+}
 
 function read(): Theme {
   try {
@@ -21,6 +46,9 @@ function apply(choice: Theme) {
     localStorage.setItem("theme", choice);
   } catch {}
   window.dispatchEvent(new Event("themechange"));
+}
+export function applyThemeChoice(choice: Theme) {
+  apply(choice);
 }
 export async function syncTheme(account: Account) {
   if (account.theme) apply(account.theme);

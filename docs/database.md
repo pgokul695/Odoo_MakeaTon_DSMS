@@ -23,3 +23,14 @@ Audit is append-only in application code. Database owners retain administrative 
 ## Phase 1
 
 Revision 73b66f6123e3 adds preferences with a unique user_id, nullable theme constrained to light, dark or system, and nullable school_id. The composite reference to memberships(school_id, user_id) blocks a saved preference for an unrelated membership. An inactive membership can remain referenced for history, but /auth/me excludes it from both the active list and the selected value. The first authenticated preference write creates the row lazily. Future presentation settings can extend this table through migrations. Downgrading to b28105241888 drops only preferences and discards the stored choices.
+
+## Phase 2
+
+Revision c8f4a21e9b01 extends `preferences` and adds three tables:
+
+| Table | Keys and purpose |
+| --- | --- |
+| preferences (extended) | Adds `density` (`comfortable` \| `compact`) and `reduced_motion` (`system` \| `reduce` \| `no-preference`) |
+| workspace_preferences | Composite FK to `memberships(school_id, id)` with unique `(school_id, member_id)`; stores `pinned_actions`, `widget_order`, `hidden_widgets`, `sidebar_collapsed`, `default_destination`, `recent_destinations` |
+| school_extensions | Unique `(school_id, extension_id)`; stores `enabled`, `config` JSON, and `config_version` |
+| notifications | Indexed by `user_id` and nullable `school_id`; stores `kind`, `title`, `body`, `route`, `entity_type`, `entity_id`, and `read_at` |

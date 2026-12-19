@@ -1,0 +1,148 @@
+import type { ActiveSchoolContext } from "./api";
+
+export type WidgetSize = "compact" | "wide";
+
+export type WidgetDefinition = {
+  id: string;
+  title: string;
+  description: string;
+  defaultSize: WidgetSize;
+  requiredPermissions: string[];
+  requiredCapabilities: string[];
+  optional: boolean;
+};
+
+export const WIDGET_REGISTRY: WidgetDefinition[] = [
+  {
+    id: "quick_links",
+    title: "Quick links",
+    description: "Pin and reorder your most frequent destinations and actions.",
+    defaultSize: "wide",
+    requiredPermissions: ["overview.read"],
+    requiredCapabilities: [],
+    optional: false,
+  },
+  {
+    id: "action_centre",
+    title: "Action centre",
+    description: "Unresolved operational tasks requiring your attention.",
+    defaultSize: "compact",
+    requiredPermissions: ["overview.read"],
+    requiredCapabilities: [],
+    optional: true,
+  },
+  {
+    id: "notifications_summary",
+    title: "Recent notifications",
+    description: "Latest account, membership, and school updates.",
+    defaultSize: "compact",
+    requiredPermissions: ["notifications.read"],
+    requiredCapabilities: ["core.notifications"],
+    optional: true,
+  },
+  {
+    id: "user_management_summary",
+    title: "School directory",
+    description: "Live member and open invitation counts.",
+    defaultSize: "compact",
+    requiredPermissions: ["members.manage"],
+    requiredCapabilities: ["core.members"],
+    optional: true,
+  },
+  {
+    id: "linked_learners",
+    title: "Permitted learners",
+    description: "Learners you are assigned to, sponsor, or manage.",
+    defaultSize: "compact",
+    requiredPermissions: ["learners.read"],
+    requiredCapabilities: ["core.learners"],
+    optional: true,
+  },
+  {
+    id: "school_context",
+    title: "School access",
+    description: "Your active school roles, timezone, and enabled capabilities.",
+    defaultSize: "compact",
+    requiredPermissions: ["overview.read"],
+    requiredCapabilities: [],
+    optional: true,
+  },
+  {
+    id: "account_security",
+    title: "Account & preferences",
+    description: "Signed-in identity and workspace customization status.",
+    defaultSize: "compact",
+    requiredPermissions: ["preferences.manage"],
+    requiredCapabilities: ["core.workspace"],
+    optional: true,
+  },
+];
+
+export function getAuthorizedWidgets(
+  school: ActiveSchoolContext | null,
+): WidgetDefinition[] {
+  if (!school) return [];
+  return WIDGET_REGISTRY.filter(
+    (w) =>
+      w.requiredPermissions.every((p) => school.permissions.includes(p)) &&
+      w.requiredCapabilities.every((c) => school.capabilities.includes(c)),
+  );
+}
+
+export function getDefaultWidgetOrder(
+  school: ActiveSchoolContext | null,
+): string[] {
+  if (!school) return [];
+  const roles = new Set(school.roles);
+  const authorizedIds = new Set(getAuthorizedWidgets(school).map((w) => w.id));
+
+  let preset: string[];
+  if (roles.has("owner") || roles.has("admin")) {
+    preset = [
+      "quick_links",
+      "user_management_summary",
+      "action_centre",
+      "notifications_summary",
+      "school_context",
+      "account_security",
+    ];
+  } else if (roles.has("office")) {
+    preset = [
+      "quick_links",
+      "action_centre",
+      "linked_learners",
+      "notifications_summary",
+      "school_context",
+      "account_security",
+    ];
+  } else if (roles.has("instructor")) {
+    preset = [
+      "quick_links",
+      "linked_learners",
+      "action_centre",
+      "notifications_summary",
+      "school_context",
+    ];
+  } else if (roles.has("parent") || roles.has("student")) {
+    preset = [
+      "quick_links",
+      "linked_learners",
+      "notifications_summary",
+      "school_context",
+      "account_security",
+    ];
+  } else {
+    preset = [
+      "quick_links",
+      "action_centre",
+      "notifications_summary",
+      "school_context",
+    ];
+  }
+
+  const ordered = preset.filter((id) => authorizedIds.has(id));
+  for (const id of authorizedIds) {
+    if (!ordered.includes(id)) ordered.push(id);
+  }
+  return ordered;
+}

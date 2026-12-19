@@ -13,4 +13,4 @@
 | 8 | Learning and licence lifecycle | Trace competency, readiness, applications and test outcomes |
 | 9 | Notifications, analytics and deployment | Validate reminders, authoritative reports, operational monitoring and release controls |
 
-Phases 0 and 1 are implemented. Later phases remain planned. Deployment planning includes production hardening, backups, recovery drills, shared rate limiting when scaling, provider monitoring and evaluating PWA installation.
+Phases 0, 1, and 2 are implemented. Later phases remain planned. Deployment planning includes production hardening, backups, recovery drills, shared rate limiting when scaling, provider monitoring and evaluating PWA installation.

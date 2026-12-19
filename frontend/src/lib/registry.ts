@@ -1,0 +1,218 @@
+import type { ActiveSchoolContext } from "./api";
+
+export type ActionIconId =
+  | "overview"
+  | "users"
+  | "learners"
+  | "notifications"
+  | "settings"
+  | "extensions"
+  | "search"
+  | "theme"
+  | "reset";
+
+export type ActionContext =
+  | "sidebar"
+  | "mobile_nav"
+  | "quick_link"
+  | "command_palette";
+
+export type RegistryEntry = {
+  id: string;
+  label: string;
+  description: string;
+  category: "Navigation" | "Workspace" | "Administration";
+  icon: ActionIconId;
+  href?: string;
+  actionId?: "open_command_palette" | "toggle_theme" | "reset_workspace";
+  keywords: string[];
+  requiredPermissions: string[];
+  requiredCapabilities: string[];
+  contexts: ActionContext[];
+  mobilePrimary?: boolean;
+};
+
+export const ACTION_REGISTRY: RegistryEntry[] = [
+  {
+    id: "overview",
+    label: "Overview",
+    description: "Personalised school workspace and quick actions",
+    category: "Navigation",
+    icon: "overview",
+    href: "/dashboard",
+    keywords: ["home", "dashboard", "workspace", "summary"],
+    requiredPermissions: ["overview.read"],
+    requiredCapabilities: [],
+    contexts: ["sidebar", "mobile_nav", "quick_link", "command_palette"],
+    mobilePrimary: true,
+  },
+  {
+    id: "learners",
+    label: "Learners",
+    description: "View permitted learner profiles and guardian links",
+    category: "Navigation",
+    icon: "learners",
+    href: "/learners",
+    keywords: [
+      "students",
+      "pupils",
+      "trainees",
+      "guardians",
+      "parents",
+      "profiles",
+    ],
+    requiredPermissions: ["learners.read"],
+    requiredCapabilities: ["core.learners"],
+    contexts: ["sidebar", "mobile_nav", "quick_link", "command_palette"],
+    mobilePrimary: true,
+  },
+  {
+    id: "users",
+    label: "School users",
+    description: "Manage school memberships, roles, and invitations",
+    category: "Administration",
+    icon: "users",
+    href: "/users",
+    keywords: ["accounts", "staff", "members", "invite", "roles", "directory"],
+    requiredPermissions: ["members.manage"],
+    requiredCapabilities: ["core.members"],
+    contexts: ["sidebar", "mobile_nav", "quick_link", "command_palette"],
+    mobilePrimary: true,
+  },
+  {
+    id: "notifications",
+    label: "Notifications",
+    description: "Review recent updates and unresolved action items",
+    category: "Navigation",
+    icon: "notifications",
+    href: "/notifications",
+    keywords: ["alerts", "inbox", "updates", "actions", "activity"],
+    requiredPermissions: ["notifications.read"],
+    requiredCapabilities: ["core.notifications"],
+    contexts: ["sidebar", "mobile_nav", "quick_link", "command_palette"],
+    mobilePrimary: true,
+  },
+  {
+    id: "settings.workspace",
+    label: "Workspace settings",
+    description: "Appearance, density, reduced motion, and layout defaults",
+    category: "Workspace",
+    icon: "settings",
+    href: "/settings",
+    keywords: ["preferences", "theme", "density", "motion", "appearance"],
+    requiredPermissions: ["preferences.manage"],
+    requiredCapabilities: ["core.workspace"],
+    contexts: ["sidebar", "quick_link", "command_palette"],
+  },
+  {
+    id: "settings.extensions",
+    label: "Extensions",
+    description: "Inspect school capabilities and optional modules",
+    category: "Administration",
+    icon: "extensions",
+    href: "/settings/extensions",
+    keywords: ["modules", "capabilities", "garage", "plugins", "features"],
+    requiredPermissions: ["extensions.read"],
+    requiredCapabilities: [],
+    contexts: ["sidebar", "quick_link", "command_palette"],
+  },
+  {
+    id: "action.command_palette",
+    label: "Search workspace",
+    description: "Open the command palette and global search",
+    category: "Workspace",
+    icon: "search",
+    actionId: "open_command_palette",
+    keywords: ["find", "jump", "lookup", "ctrl+k", "cmd+k"],
+    requiredPermissions: ["search.query"],
+    requiredCapabilities: ["core.search"],
+    contexts: ["quick_link"],
+  },
+  {
+    id: "action.toggle_theme",
+    label: "Cycle color theme",
+    description: "Switch between light, dark, and system appearance",
+    category: "Workspace",
+    icon: "theme",
+    actionId: "toggle_theme",
+    keywords: ["dark mode", "light mode", "appearance"],
+    requiredPermissions: ["preferences.manage"],
+    requiredCapabilities: [],
+    contexts: ["command_palette", "quick_link"],
+  },
+  {
+    id: "action.reset_workspace",
+    label: "Restore workspace defaults",
+    description: "Reset pinned quick links and dashboard widget layout",
+    category: "Workspace",
+    icon: "reset",
+    actionId: "reset_workspace",
+    keywords: ["reset", "layout", "widgets", "defaults"],
+    requiredPermissions: ["preferences.manage"],
+    requiredCapabilities: [],
+    contexts: ["command_palette"],
+  },
+];
+
+export function isEntryAuthorized(
+  entry: RegistryEntry,
+  school: ActiveSchoolContext | null,
+): boolean {
+  if (!school) return false;
+  const permsOk = entry.requiredPermissions.every((p) =>
+    school.permissions.includes(p),
+  );
+  const capsOk = entry.requiredCapabilities.every((c) =>
+    school.capabilities.includes(c),
+  );
+  return permsOk && capsOk;
+}
+
+export function getAuthorizedEntries(
+  school: ActiveSchoolContext | null,
+  context?: ActionContext,
+): RegistryEntry[] {
+  return ACTION_REGISTRY.filter(
+    (entry) =>
+      isEntryAuthorized(entry, school) &&
+      (!context || entry.contexts.includes(context)),
+  );
+}
+
+export function getDefaultPinnedActionIds(
+  school: ActiveSchoolContext | null,
+): string[] {
+  if (!school) return [];
+  const roles = new Set(school.roles);
+  const candidate =
+    roles.has("owner") || roles.has("admin")
+      ? ["users", "learners", "notifications", "settings.extensions"]
+      : roles.has("office")
+        ? ["learners", "notifications", "settings.workspace"]
+        : roles.has("instructor")
+          ? ["learners", "notifications", "settings.workspace"]
+          : ["learners", "notifications", "settings.workspace"];
+  const authorized = new Set(
+    getAuthorizedEntries(school, "quick_link").map((e) => e.id),
+  );
+  return candidate.filter((id) => authorized.has(id));
+}
+
+export function scoreEntryMatch(entry: RegistryEntry, query: string): number {
+  const q = query.trim().toLowerCase();
+  if (!q) return 1;
+  const label = entry.label.toLowerCase();
+  const desc = entry.description.toLowerCase();
+  if (label === q) return 100;
+  if (label.startsWith(q)) return 85;
+  if (label.includes(q)) return 70;
+  if (entry.keywords.some((k) => k.toLowerCase().startsWith(q))) return 60;
+  if (entry.keywords.some((k) => k.toLowerCase().includes(q))) return 45;
+  if (desc.includes(q)) return 30;
+  // Subsequence fuzzy check on label
+  let qi = 0;
+  for (let i = 0; i < label.length && qi < q.length; i++) {
+    if (label[i] === q[qi]) qi++;
+  }
+  return qi === q.length ? 20 : 0;
+}

@@ -196,11 +196,25 @@ select:hover {
   background: var(--secondary);
   color: var(--muted);
 }
+:root[data-density="compact"] .panel {
+  padding: 0.95rem;
+}
+:root[data-density="compact"] .row {
+  padding: 10px 0;
+  margin-top: 6px;
+}
+:root[data-motion="reduce"] *,
+:root[data-motion="reduce"] *::before,
+:root[data-motion="reduce"] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+}
 @media (prefers-reduced-motion: no-preference) {
-  button,
-  a,
-  input,
-  select {
+  :root:not([data-motion="reduce"]) button,
+  :root:not([data-motion="reduce"]) a,
+  :root:not([data-motion="reduce"]) input,
+  :root:not([data-motion="reduce"]) select {
     transition-property: color, background-color, border-color;
     transition-duration: 160ms;
     transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
