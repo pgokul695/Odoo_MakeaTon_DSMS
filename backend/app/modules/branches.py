@@ -715,8 +715,8 @@ def branch_analytics(db: DB, m: Member):
                     select(func.coalesce(func.sum(VehicleExpense.amount_paise), 0)).filter(
                         VehicleExpense.school_id == m.school_id,
                         VehicleExpense.branch_id == b.id,
-                        VehicleExpense.expense_date >= start_d,
-                        VehicleExpense.expense_date <= end_d,
+                        VehicleExpense.occurred_at >= start_dt,
+                        VehicleExpense.occurred_at <= end_dt,
                     )
                 )
                 or 0

@@ -696,7 +696,7 @@ def get_cash_and_bank_movements(db: DB, m: Member):
     _require_accounting_access(db, m)
     payments = db.scalars(
         select(Payment)
-        .filter_by(school_id=m.school_id, status="SUCCEEDED")
+        .filter_by(school_id=m.school_id, confirmation_status="CONFIRMED")
         .order_by(Payment.received_at.desc())
         .limit(50)
     ).all()
@@ -710,8 +710,8 @@ def get_cash_and_bank_movements(db: DB, m: Member):
         "payments": [
             {
                 "id": str(p.id),
-                "method": p.payment_method,
-                "provider": p.provider,
+                "method": p.method,
+                "provider": p.source,
                 "amount_paise": p.amount_paise,
                 "received_at": p.received_at.isoformat(),
                 "receipt_number": p.receipt_number,
@@ -722,7 +722,7 @@ def get_cash_and_bank_movements(db: DB, m: Member):
             {
                 "id": str(h.id),
                 "status": h.status,
-                "total_paise": h.declared_total_paise,
+                "total_paise": h.expected_paise,
                 "created": h.created.isoformat(),
             }
             for h in handovers
@@ -768,9 +768,7 @@ def create_credit_note(data: CreditNoteInput, db: DB, m: Member, actor: Actor):
         adjustment_type="CREDIT_NOTE",
         amount_paise=data.amount_paise,
         reason=data.reason.strip(),
-        status="APPROVED",
         created_by_member_id=m.id,
-        approved_by_member_id=m.id,
     )
     db.add(adj)
     inv.total_paise -= data.amount_paise
@@ -837,7 +835,7 @@ def get_reconciliation(db: DB, m: Member):
         db.scalar(
             select(func.coalesce(func.sum(Payment.amount_paise), 0)).filter(
                 Payment.school_id == m.school_id,
-                Payment.status == "SUCCEEDED",
+                Payment.confirmation_status == "CONFIRMED",
             )
         )
         or 0
