@@ -17,6 +17,7 @@ class TrainingRequestInput:
     dropoff_label: str | None = None
     required_qualification: str | None = None
     preferred_instructor_id: str | None = None
+    instructor_preference: str = "no_preference"
     familiar_vehicle_id: str | None = None
     priority: int = 1
     locked: bool = False
@@ -46,6 +47,7 @@ class FleetResourceInput:
     start_lon: float
     instructor_id: str
     instructor_name: str
+    instructor_gender: str = "not_specified"
     instructor_qualifications: tuple[str, ...] = ()
     shift_intervals: tuple[tuple[int, int], ...] = ((360, 1200),)
     unavailable_intervals: tuple[tuple[int, int], ...] = ()

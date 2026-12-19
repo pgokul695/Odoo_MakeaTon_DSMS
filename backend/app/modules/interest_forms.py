@@ -11,6 +11,7 @@ from sqlalchemy import func, or_, select
 
 from app.core.pagination import paginate_scalars, resolve_sort
 from app.core.permissions import Actor, Member, roles
+from app.core.preferences import normalize_instructor_preference
 from app.core.security import audit, now, require
 from app.db.models import (
     Course,
@@ -42,6 +43,7 @@ ALLOWED_FIELD_KEYS = (
     "locality_pickup_area",
     "preferred_contact_method",
     "previous_driving_experience",
+    "instructor_preference",
     "additional_notes",
     "guardian_contact",
 )
@@ -63,7 +65,8 @@ def default_fields_config() -> list[dict]:
         {"key": "preferred_contact_method", "label": "Preferred contact method", "enabled": False, "required": False, "order": 9, "hint": ""},
         {"key": "previous_driving_experience", "label": "Previous driving experience", "enabled": False, "required": False, "order": 10, "hint": ""},
         {"key": "guardian_contact", "label": "Parent / guardian contact", "enabled": False, "required": False, "order": 11, "hint": ""},
-        {"key": "additional_notes", "label": "Additional notes", "enabled": True, "required": False, "order": 12, "hint": ""},
+        {"key": "instructor_preference", "label": "Instructor preference", "enabled": False, "required": False, "order": 12, "hint": "Optional: prefer a woman instructor"},
+        {"key": "additional_notes", "label": "Additional notes", "enabled": True, "required": False, "order": 13, "hint": ""},
     ]
 
 
@@ -690,6 +693,10 @@ def submit_public_interest_form(
         preferred_start_date=start_date,
         previous_experience=sanitized_answers.get("previous_driving_experience"),
         guardian_contact=sanitized_answers.get("guardian_contact"),
+        instructor_preference=(
+            normalize_instructor_preference(sanitized_answers.get("instructor_preference"))
+            or "no_preference"
+        ),
         notes="\n".join(notes_parts) if notes_parts else None,
         status="NEW",
     )

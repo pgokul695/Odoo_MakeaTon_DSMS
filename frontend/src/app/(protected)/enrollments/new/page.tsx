@@ -13,6 +13,7 @@ import {
 } from "../../../../components/ui/FormLayout";
 import { SearchableSelect } from "../../../../components/ui/SearchableSelect";
 import { LearnerSummary, api } from "../../../../lib/api";
+import { INSTRUCTOR_PREFERENCE_OPTIONS } from "../../../../lib/preferences";
 
 type CourseOpt = {
   id: string;
@@ -33,6 +34,7 @@ type EnquiryPrefill = {
   vehicle_interest: string | null;
   pickup_required: boolean;
   pickup_address: string | null;
+  instructor_preference?: string | null;
   referral_code_id: string | null;
   campaign_name?: string | null;
 };
@@ -63,6 +65,7 @@ export default function NewEnrollmentPage() {
   const [newEmail, setNewEmail] = useState("");
   const [newPhone, setNewPhone] = useState("");
   const [courseId, setCourseId] = useState("");
+  const [instructorPreference, setInstructorPreference] = useState("no_preference");
   const [pickupRequired, setPickupRequired] = useState(false);
   const [pickupAddress, setPickupAddress] = useState("");
   const [signatureName, setSignatureName] = useState("");
@@ -99,6 +102,7 @@ export default function NewEnrollmentPage() {
           setNewPhone(enq.phone || "");
           setPickupRequired(enq.pickup_required);
           setPickupAddress(enq.pickup_address || "");
+          if (enq.instructor_preference) setInstructorPreference(enq.instructor_preference);
           setSignatureName(enq.name);
           if (enq.course_id) setCourseId(enq.course_id);
         }
@@ -163,6 +167,7 @@ export default function NewEnrollmentPage() {
           enquiry_id: enquiry?.id || null,
           pickup_required: pickupRequired,
           pickup_address: pickupAddress.trim() || null,
+          instructor_preference: instructorPreference,
         },
       );
 
@@ -289,6 +294,18 @@ export default function NewEnrollmentPage() {
                   <option key={c.id} value={c.id}>
                     {c.name} ({c.vehicle_category.replaceAll("_", " ")}) —{" "}
                     {fmtInr(c.base_price_paise)}
+                  </option>
+                ))}
+              </select>
+            </FormField>
+            <FormField label="Instructor preference" hint="Optional preference for this enrollment.">
+              <select
+                value={instructorPreference}
+                onChange={(e) => setInstructorPreference(e.target.value)}
+              >
+                {INSTRUCTOR_PREFERENCE_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
                   </option>
                 ))}
               </select>

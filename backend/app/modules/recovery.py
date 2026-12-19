@@ -9,8 +9,10 @@ from sqlalchemy.orm import Session
 
 from app.core.capabilities import effective_permissions
 from app.core.permissions import Actor, Member, member
+from app.core.preferences import instructor_matches_preference
 from app.core.security import audit, lock, require
 from app.db.models import (
+    Instructor,
     LessonStatusHistory,
     ResourceReservation,
     ScheduledLesson,
@@ -140,6 +142,7 @@ def process_pending_recovery_cases(db: Session, school_id: UUID | None = None) -
             # Scope 1: Replace only the failed resource at the exact same planned time
             pref_inst = None if c.trigger_resource_type == "instructor" else l.instructor_id
             pref_veh = None if c.trigger_resource_type == "vehicle" else l.vehicle_id
+            eff_pref = l.instructor_preference_snapshot or "no_preference"
 
             # Deactivate existing reservation for the failed resource while testing replacement
             for res in db.scalars(
@@ -162,9 +165,28 @@ def process_pending_recovery_cases(db: Session, school_id: UUID | None = None) -
                 preferred_inst_id=pref_inst,
                 preferred_veh_id=pref_veh,
                 exclude_lesson_id=l.id,
+                instructor_preference=eff_pref,
             )
             if pair is not None:
                 new_inst_id, new_veh_id = pair
+                cand_inst = db.scalar(
+                    select(Instructor).filter_by(school_id=c.school_id, member_id=new_inst_id)
+                )
+                pref_ok = instructor_matches_preference(
+                    cand_inst.gender if cand_inst else None, eff_pref
+                )
+                if eff_pref == "prefer_woman" and not pref_ok:
+                    c.proposed_start_at = l.planned_start_at
+                    c.proposed_end_at = l.planned_end_at
+                    c.proposed_instructor_id = new_inst_id
+                    c.proposed_vehicle_id = new_veh_id
+                    c.requires_preference_confirmation = True
+                    c.preference_exception_note = "Flexible preference: alternative instructor proposed"
+                    c.status = "PROPOSAL_READY"
+                    c.resolution_note = "Alternative instructor proposed; awaiting preference confirmation"
+                    l.status = "RESCHEDULING_REQUIRED"
+                    proposals += 1
+                    continue
                 # Ensure old reservations for lesson are replaced cleanly
                 for res in db.scalars(
                     select(ResourceReservation).filter_by(
@@ -237,9 +259,24 @@ def process_pending_recovery_cases(db: Session, school_id: UUID | None = None) -
                 if cand_start <= datetime.now(timezone.utc):
                     continue
                 alt_pair = _find_compatible_pair(
-                    db, school, cand_start, cand_end, l.activity_type, pickup_pt, dropoff_pt
+                    db,
+                    school,
+                    cand_start,
+                    cand_end,
+                    l.activity_type,
+                    pickup_pt,
+                    dropoff_pt,
+                    instructor_preference=eff_pref,
                 )
                 if alt_pair is not None:
+                    alt_inst = db.scalar(
+                        select(Instructor).filter_by(school_id=c.school_id, member_id=alt_pair[0])
+                    )
+                    if eff_pref == "prefer_woman" and not instructor_matches_preference(
+                        alt_inst.gender if alt_inst else None, eff_pref
+                    ):
+                        c.requires_preference_confirmation = True
+                        c.preference_exception_note = "Flexible preference: alternative instructor proposed"
                     alt_found = (cand_start, cand_end, alt_pair[0], alt_pair[1])
                     break
 
@@ -348,6 +385,9 @@ def approve_recovery_proposal(case_id: UUID, db: DB, m: Member, actor: Actor):
             dropoff_label=l.dropoff_label,
             dropoff_lat=l.dropoff_lat,
             dropoff_lon=l.dropoff_lon,
+            instructor_preference=l.instructor_preference_snapshot,
+            accept_preference_exception=c.requires_preference_confirmation,
+            preference_exception_note=c.preference_exception_note,
         ),
         booking_source="recovery",
         skip_entitlement_reserve=l.entitlement_reserved,

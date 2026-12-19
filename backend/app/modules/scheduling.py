@@ -12,6 +12,11 @@ from sqlalchemy.exc import IntegrityError
 from app.core.capabilities import effective_permissions
 from app.core.pagination import paginate_scalars, resolve_sort
 from app.core.permissions import Actor, Member, member, roles
+from app.core.preferences import (
+    InstructorPreference,
+    instructor_matches_preference,
+    resolve_effective_preference,
+)
 from app.core.security import audit, lock, require
 from app.core.vehicle_compatibility import (
     instructor_supports_vehicle,
@@ -120,6 +125,9 @@ def _serialize_lesson(
         "cancellation_reason": l.cancellation_reason,
         "cancelled_by_category": l.cancelled_by_category,
         "execution_notes": l.execution_notes,
+        "instructor_preference_snapshot": l.instructor_preference_snapshot,
+        "preference_exception_accepted": l.preference_exception_accepted,
+        "preference_exception_note": l.preference_exception_note,
         "created": l.created,
     }
 
@@ -356,6 +364,9 @@ class LessonCreateInput(BaseModel):
     dropoff_lat: float | None = None
     dropoff_lon: float | None = None
     locked: bool = False
+    instructor_preference: InstructorPreference | None = None
+    accept_preference_exception: bool = False
+    preference_exception_note: str | None = Field(None, max_length=300)
     idempotency_key: str | None = Field(None, max_length=100)
 
 
@@ -423,6 +434,22 @@ def create_lesson_booking(
 
     end_at = data.planned_start_at + timedelta(minutes=data.duration_minutes)
 
+    enr: Enrollment | None = None
+    if data.enrollment_id is not None:
+        enr = db.scalar(
+            select(Enrollment).filter_by(
+                school_id=school.id, id=data.enrollment_id, learner_id=data.learner_id
+            )
+        )
+        require(enr is not None, 404, "Enrollment not found for learner")
+        require(enr.status == "ACTIVE", 409, "Enrollment must be ACTIVE to book lessons")
+
+    eff_pref = resolve_effective_preference(
+        enr.instructor_preference if enr else None,
+        lr.instructor_preference,
+        data.instructor_preference,
+    )
+
     # Default coordinates from learner or school if omitted
     p_lat = data.pickup_lat if data.pickup_lat is not None else (lr.latitude if lr.latitude is not None else school.latitude)
     p_lon = data.pickup_lon if data.pickup_lon is not None else (lr.longitude if lr.longitude is not None else school.longitude)
@@ -433,20 +460,57 @@ def create_lesson_booking(
 
     inst_id = data.instructor_id
     veh_id = data.vehicle_id
+    exception_accepted = False
     if (
         data.activity_type in PRACTICAL_ACTIVITIES
         and (inst_id is None or veh_id is None)
     ):
-        # Auto-assign compatible available instructor + vehicle if learner didn't specify one
+        # Auto-assign compatible available instructor + vehicle respecting learner preference
         candidates = _find_compatible_pair(
-            db, school, data.planned_start_at, end_at, data.activity_type, pickup_pt, dropoff_pt, inst_id, veh_id
+            db,
+            school,
+            data.planned_start_at,
+            end_at,
+            data.activity_type,
+            pickup_pt,
+            dropoff_pt,
+            inst_id,
+            veh_id,
+            instructor_preference=eff_pref,
         )
+        if candidates is None and eff_pref == "woman_only":
+            require(
+                False,
+                409,
+                "No eligible woman instructor is available for the requested slot. Try another time or contact school staff.",
+            )
         require(
             candidates is not None,
             409,
             "No compatible instructor and vehicle available for the requested slot",
         )
         inst_id, veh_id = candidates
+
+    if data.activity_type in PRACTICAL_ACTIVITIES and inst_id is not None:
+        assigned_inst = db.scalar(
+            select(Instructor).filter_by(school_id=school.id, member_id=inst_id)
+        )
+        if assigned_inst is not None and not instructor_matches_preference(
+            assigned_inst.gender, eff_pref
+        ):
+            if eff_pref == "woman_only":
+                require(
+                    False,
+                    409,
+                    "Learner has a strict 'Woman instructor only' preference; selected instructor is not eligible",
+                )
+            elif eff_pref == "prefer_woman":
+                require(
+                    data.accept_preference_exception,
+                    409,
+                    "No woman instructor assigned for this slot. Confirm exception to proceed with an alternative instructor.",
+                )
+                exception_accepted = True
 
     _validate_instructor_and_vehicle(
         db,
@@ -462,14 +526,7 @@ def create_lesson_booking(
 
     entitlement_reserved = False
     cancel_hours = 3
-    if data.enrollment_id is not None:
-        enr = db.scalar(
-            select(Enrollment).filter_by(
-                school_id=school.id, id=data.enrollment_id, learner_id=data.learner_id
-            )
-        )
-        require(enr is not None, 404, "Enrollment not found for learner")
-        require(enr.status == "ACTIVE", 409, "Enrollment must be ACTIVE to book lessons")
+    if enr is not None:
         if enr.course_snapshot and isinstance(enr.course_snapshot, dict):
             cancel_hours = int(enr.course_snapshot.get("cancellation_hours", 3))
 
@@ -546,6 +603,13 @@ def create_lesson_booking(
         locked=data.locked,
         schedule_version=school.schedule_version,
         rescheduled_from_lesson_id=rescheduled_from_id,
+        instructor_preference_snapshot=eff_pref,
+        preference_exception_accepted=exception_accepted,
+        preference_exception_note=(
+            (data.preference_exception_note or "Alternative instructor confirmed for flexible preference")
+            if exception_accepted
+            else None
+        ),
         created_by_member_id=actor_member.id,
         idempotency_key=data.idempotency_key,
     )
@@ -675,6 +739,7 @@ def _find_compatible_pair(
     preferred_inst_id: UUID | None = None,
     preferred_veh_id: UUID | None = None,
     exclude_lesson_id: UUID | None = None,
+    instructor_preference: str = "no_preference",
 ) -> tuple[UUID, UUID] | None:
     req_cat = "two_wheeler" if "riding" in activity_type else "car"
     insts = db.scalars(
@@ -682,6 +747,13 @@ def _find_compatible_pair(
     ).all()
     if preferred_inst_id:
         insts = [i for i in insts if i.member_id == preferred_inst_id]
+    if instructor_preference == "woman_only":
+        insts = [i for i in insts if instructor_matches_preference(i.gender, "woman_only")]
+    elif instructor_preference == "prefer_woman":
+        insts = sorted(
+            insts,
+            key=lambda i: (0 if instructor_matches_preference(i.gender, "woman_only") else 1),
+        )
 
     vehs = db.scalars(
         select(Vehicle).filter_by(
@@ -755,7 +827,10 @@ def discover_availability(
     activity_type: str = Query("practical_driving", max_length=50),
     duration_minutes: int = Query(45, ge=10, le=240),
     learner_id: UUID | None = None,
+    enrollment_id: UUID | None = None,
     instructor_id: UUID | None = None,
+    instructor_preference: InstructorPreference | None = None,
+    woman_only: bool = Query(False),
 ):
     perms = set(effective_permissions(db, m))
     require(
@@ -778,10 +853,60 @@ def discover_availability(
         if school.latitude is not None and school.longitude is not None
         else None
     )
+    learner_pref: str | None = None
+    enr_pref: str | None = None
     if learner_id and _can_access_learner(db, m, learner_id):
         lr = db.scalar(select(Learner).filter_by(school_id=m.school_id, member_id=learner_id))
-        if lr and lr.latitude is not None and lr.longitude is not None:
-            pickup_pt = GeoPoint(lr.latitude, lr.longitude)
+        if lr:
+            learner_pref = lr.instructor_preference
+            if lr.latitude is not None and lr.longitude is not None:
+                pickup_pt = GeoPoint(lr.latitude, lr.longitude)
+    if enrollment_id:
+        enr = db.scalar(select(Enrollment).filter_by(school_id=m.school_id, id=enrollment_id))
+        if enr and _can_access_learner(db, m, enr.learner_id):
+            enr_pref = enr.instructor_preference
+
+    eff_pref = (
+        "woman_only"
+        if woman_only
+        else resolve_effective_preference(enr_pref, learner_pref, instructor_preference)
+    )
+
+    inst_rows = db.execute(
+        select(Instructor, Membership, User)
+        .join(
+            Membership,
+            (Membership.school_id == Instructor.school_id)
+            & (Membership.id == Instructor.member_id),
+        )
+        .join(User, User.id == Membership.user_id)
+        .filter(
+            Instructor.school_id == m.school_id,
+            Membership.active.is_(True),
+            Instructor.engagement_status == "active",
+        )
+        .order_by(User.name)
+    ).all()
+    quals_map: dict[UUID, list[str]] = {}
+    for q in db.scalars(
+        select(InstructorQualification).filter_by(
+            school_id=m.school_id, review_status="APPROVED"
+        )
+    ).all():
+        quals_map.setdefault(q.instructor_id, []).append(q.qualification_code)
+
+    inst_gender_map = {inst.member_id: inst.gender for inst, _, _ in inst_rows}
+    eligible_instructors = [
+        {
+            "id": str(inst.member_id),
+            "name": inst.display_name or u.name,
+            "gender": inst.gender,
+            "vehicle_categories": inst.vehicle_categories or [],
+            "qualifications": quals_map.get(inst.member_id, []),
+        }
+        for inst, _, u in inst_rows
+        if (eff_pref != "woman_only" or instructor_matches_preference(inst.gender, "woman_only"))
+    ]
 
     slots = []
     cur = day_start_local
@@ -789,7 +914,16 @@ def discover_availability(
         end_dt = cur + timedelta(minutes=duration_minutes)
         if activity_type in PRACTICAL_ACTIVITIES:
             pair = _find_compatible_pair(
-                db, school, cur, end_dt, activity_type, pickup_pt, pickup_pt, instructor_id, None
+                db,
+                school,
+                cur,
+                end_dt,
+                activity_type,
+                pickup_pt,
+                pickup_pt,
+                instructor_id,
+                None,
+                instructor_preference=eff_pref,
             )
             if pair is not None:
                 # Check learner non-overlap if learner_id given
@@ -816,6 +950,9 @@ def discover_availability(
                             "instructor_id": str(pair[0]),
                             "vehicle_id": str(pair[1]),
                             "pickup_feasible": True,
+                            "preference_satisfied": instructor_matches_preference(
+                                inst_gender_map.get(pair[0]), eff_pref
+                            ),
                         }
                     )
         else:
@@ -826,11 +963,17 @@ def discover_availability(
                     "instructor_id": str(instructor_id) if instructor_id else None,
                     "vehicle_id": None,
                     "pickup_feasible": False,
+                    "preference_satisfied": True,
                 }
             )
         cur += timedelta(minutes=inc)
 
-    return {"target_date": target_date.isoformat(), "slots": slots[:40]}
+    return {
+        "target_date": target_date.isoformat(),
+        "effective_preference": eff_pref,
+        "eligible_instructors": eligible_instructors,
+        "slots": slots[:40],
+    }
 
 
 @router.get("/lessons")

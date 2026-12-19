@@ -6,6 +6,7 @@ from fastapi import APIRouter, Query
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 
+from app.core.preferences import InstructorPreference, resolve_effective_preference
 from app.core.pagination import paginate_rows, resolve_sort
 from app.core.permissions import Actor, Member, learner, member, roles
 from app.core.security import audit, lock, now, require
@@ -125,6 +126,7 @@ class EnrollmentCreate(BaseModel):
     pickup_required: bool | None = None
     pickup_address: str | None = Field(None, max_length=300)
     preferred_instructor_id: UUID | None = None
+    instructor_preference: InstructorPreference | None = None
     notes: str | None = Field(None, max_length=1000)
 
 
@@ -134,6 +136,7 @@ class EnrollmentUpdate(BaseModel):
     pickup_required: bool | None = None
     pickup_address: str | None = Field(None, max_length=300)
     preferred_instructor_id: UUID | None = None
+    instructor_preference: InstructorPreference | None = None
     notes: str | None = Field(None, max_length=1000)
     status: Literal[
         "DRAFT",
@@ -232,6 +235,7 @@ def list_enrollments_paged(
     m: Member,
     q: str = Query("", max_length=120),
     status: str = Query("all"),
+    instructor_preference: str = Query("all"),
     sort_by: Literal["created", "agreed_price", "status", "learner"] = Query("created"),
     sort_dir: Literal["asc", "desc"] = Query("desc"),
     page: int = Query(1, ge=1),
@@ -396,6 +400,17 @@ def create_enrollment(data: EnrollmentCreate, db: DB, m: Member, actor: Actor):
         or (enq.preferred_instructor_id if enq else None)
         or p.instructor_id
     )
+    enr_pref = (
+        data.instructor_preference
+        if data.instructor_preference is not None
+        else (
+            enq.instructor_preference
+            if enq and enq.instructor_preference != "no_preference"
+            else None
+        )
+    )
+    if enq and enq.instructor_preference != "no_preference" and p.instructor_preference == "no_preference":
+        p.instructor_preference = enq.instructor_preference
     notes = data.notes if data.notes is not None else (enq.notes if enq else None)
 
     e = Enrollment(
@@ -411,6 +426,7 @@ def create_enrollment(data: EnrollmentCreate, db: DB, m: Member, actor: Actor):
         pickup_required=pickup_req,
         pickup_address=pickup_addr,
         preferred_instructor_id=pref_inst,
+        instructor_preference=enr_pref,
         created_by_member_id=m.id,
         notes=notes,
     )
@@ -449,6 +465,9 @@ def create_enrollment(data: EnrollmentCreate, db: DB, m: Member, actor: Actor):
 @router.get("/{enrollment_id}")
 def get_enrollment(enrollment_id: UUID, db: DB, m: Member):
     e = _get_scoped_enrollment(db, m, enrollment_id)
+    lr = db.scalar(
+        select(Learner).filter_by(school_id=m.school_id, member_id=e.learner_id)
+    )
     agreement = db.scalar(
         select(EnrollmentAgreement).filter_by(
             school_id=m.school_id, enrollment_id=e.id
@@ -473,6 +492,10 @@ def get_enrollment(enrollment_id: UUID, db: DB, m: Member):
         "preferred_instructor_id": str(e.preferred_instructor_id)
         if e.preferred_instructor_id
         else None,
+        "instructor_preference": e.instructor_preference,
+        "effective_instructor_preference": resolve_effective_preference(
+            e.instructor_preference, lr.instructor_preference if lr else None
+        ),
         "approved_at": e.approved_at,
         "notes": e.notes,
         "created": e.created,
@@ -523,7 +546,13 @@ def update_enrollment(
         e.course_snapshot = _course_snapshot(c)
         e.agreed_price_paise = c.base_price_paise
 
-    for field in ("pickup_required", "pickup_address", "preferred_instructor_id", "notes"):
+    for field in (
+        "pickup_required",
+        "pickup_address",
+        "preferred_instructor_id",
+        "instructor_preference",
+        "notes",
+    ):
         if field in data.model_fields_set:
             setattr(e, field, getattr(data, field))
 

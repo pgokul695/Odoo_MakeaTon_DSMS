@@ -4,6 +4,7 @@ from time import perf_counter
 from ortools.constraint_solver import pywrapcp, routing_enums_pb2
 from sqlalchemy.orm import Session
 
+from app.core.preferences import instructor_matches_preference
 from app.integrations.routing import CachedRoutingService, GeoPoint, TravelMatrix
 from app.optimization.models import (
     CandidateRoute,
@@ -91,6 +92,19 @@ def _diagnose_unserved(
             reason_code="no_qualified_instructor",
             reason=f"No instructor qualified for {req.required_qualification}",
         )
+    if req.instructor_preference == "woman_only":
+        qual_res = [
+            r
+            for r in qual_res
+            if instructor_matches_preference(r.instructor_gender, "woman_only")
+        ]
+        if not qual_res:
+            return UnservedRequestDiagnostic(
+                request_id=req.request_id,
+                learner_id=req.learner_id,
+                reason_code="no_woman_instructor",
+                reason="No eligible woman instructor available for strict preference",
+            )
     mat = matrices[req.vehicle_category]
     reachable_res = [
         r
@@ -215,6 +229,10 @@ def _compute_objective(
                 pref_viol += 1
             if req.familiar_vehicle_id and req.familiar_vehicle_id != res.vehicle_id:
                 pref_viol += 1
+            if req.instructor_preference == "prefer_woman" and not instructor_matches_preference(
+                res.instructor_gender, "prefer_woman"
+            ):
+                pref_viol += 1
 
     counts = [len(rt.stops) for rt in routes if res_map[rt.vehicle_id].operational_ok]
     imbalance = (max(counts) - min(counts)) if len(counts) > 1 else 0
@@ -253,6 +271,10 @@ def _is_compatible(req: TrainingRequestInput, res: FleetResourceInput) -> bool:
     if req.vehicle_category != res.vehicle_category:
         return False
     if req.required_qualification and req.required_qualification not in res.instructor_qualifications:
+        return False
+    if req.instructor_preference == "woman_only" and not instructor_matches_preference(
+        res.instructor_gender, "woman_only"
+    ):
         return False
     if req.locked:
         if req.locked_vehicle_id and req.locked_vehicle_id != res.vehicle_id:
@@ -537,6 +559,10 @@ class GreedyInsertionSolver:
                         pref_pen += config.weight_preference_violation
                     if req.familiar_vehicle_id and req.familiar_vehicle_id != res.vehicle_id:
                         pref_pen += config.weight_preference_violation
+                    if req.instructor_preference == "prefer_woman" and not instructor_matches_preference(
+                        res.instructor_gender, "prefer_woman"
+                    ):
+                        pref_pen += config.weight_preference_violation
                     new_cost = (
                         new_route.total_deadhead_m * config.weight_deadhead_m
                         + math.ceil(new_route.total_deadhead_s / 60.0) * config.weight_deadhead_min
@@ -684,6 +710,10 @@ class OrToolsVrpSolver:
                         if req.preferred_instructor_id and req.preferred_instructor_id != r_res.instructor_id:
                             cost += config.weight_preference_violation
                         if req.familiar_vehicle_id and req.familiar_vehicle_id != r_res.vehicle_id:
+                            cost += config.weight_preference_violation
+                        if req.instructor_preference == "prefer_woman" and not instructor_matches_preference(
+                            r_res.instructor_gender, "prefer_woman"
+                        ):
                             cost += config.weight_preference_violation
                     return cost
 

@@ -1,12 +1,14 @@
 "use client";
 import Link from "next/link";
-import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useWorkspace } from "../../../components/WorkspaceContext";
 import { DataTable } from "../../../components/ui/DataTable";
-import { Drawer } from "../../../components/ui/Drawer";
 import { StatusBadge } from "../../../components/ui/StatusBadge";
-import { api } from "../../../lib/api";
+import {
+  formatGenderLabel,
+  INSTRUCTOR_GENDER_OPTIONS,
+  TRAINING_CATEGORY_OPTIONS,
+} from "../../../lib/preferences";
 import { useServerTable } from "../../../lib/useServerTable";
 
 type InstructorItem = {
@@ -15,6 +17,7 @@ type InstructorItem = {
   phone: string | null;
   email: string;
   engagement_status: "active" | "on_leave" | "inactive";
+  gender: string;
   vehicle_categories: string[];
   working_days: string[];
   preferred_shifts: string[];
@@ -33,51 +36,10 @@ export default function InstructorsPage() {
     schoolId: school?.id,
     defaultSortBy: "name",
     defaultSortDir: "asc",
-    initialFilters: { status: "all", category: "all" },
+    initialFilters: { status: "all", category: "all", gender: "all" },
   });
-  const [selected, setSelected] = useState<InstructorItem | null>(null);
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-
-  const canManage = school?.permissions.includes("instructors.manage");
 
   if (!school) return null;
-
-  async function save(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    if (!school || !selected) return;
-    setBusy(true);
-    setError("");
-    const fd = new FormData(e.currentTarget);
-    const splitCsv = (key: string) =>
-      String(fd.get(key) || "")
-        .split(",")
-        .map((s) => s.trim())
-        .filter(Boolean);
-    try {
-      await api(
-        `/schools/${school.id}/instructors/${selected.id}`,
-        {
-          display_name: String(fd.get("display_name") || "") || undefined,
-          phone: String(fd.get("phone") || "") || null,
-          engagement_status: String(fd.get("engagement_status") || "active"),
-          vehicle_categories: splitCsv("vehicle_categories"),
-          working_days: splitCsv("working_days"),
-          preferred_shifts: splitCsv("preferred_shifts"),
-          service_areas: splitCsv("service_areas"),
-          licence_number: String(fd.get("licence_number") || "") || null,
-          notes: String(fd.get("notes") || "") || null,
-        },
-        "PATCH",
-      );
-      setSelected(null);
-      table.refresh();
-    } catch (err) {
-      setError((err as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  }
 
   return (
     <div className="grid gap-6">
@@ -88,8 +50,6 @@ export default function InstructorsPage() {
           inputs for {school.name}.
         </p>
       </div>
-
-      {error && <p role="alert">{error}</p>}
 
       <DataTable
         rows={table.rows}
@@ -130,8 +90,24 @@ export default function InstructorsPage() {
               className="w-auto min-h-10 text-sm"
             >
               <option value="all">All categories</option>
-              <option value="car">Car</option>
-              <option value="two_wheeler">Two-wheeler</option>
+              {TRAINING_CATEGORY_OPTIONS.map((c) => (
+                <option key={c.value} value={c.value}>
+                  {c.label}
+                </option>
+              ))}
+            </select>
+            <select
+              aria-label="Gender filter"
+              value={table.filters.gender ?? "all"}
+              onChange={(e) => table.setFilter("gender", e.target.value)}
+              className="w-auto min-h-10 text-sm"
+            >
+              <option value="all">All genders</option>
+              {INSTRUCTOR_GENDER_OPTIONS.map((g) => (
+                <option key={g.value} value={g.value}>
+                  {g.label}
+                </option>
+              ))}
             </select>
           </div>
         }
@@ -149,13 +125,29 @@ export default function InstructorsPage() {
             ),
           },
           {
+            key: "gender",
+            header: "Gender",
+            cell: (r) => (
+              <span className="text-xs">{formatGenderLabel(r.gender)}</span>
+            ),
+          },
+          {
             key: "categories",
             header: "Vehicle categories",
             cell: (r) =>
               r.vehicle_categories.length ? (
-                r.vehicle_categories.join(", ")
+                <div className="flex flex-wrap gap-1">
+                  {r.vehicle_categories.map((cat) => (
+                    <span
+                      key={cat}
+                      className="rounded-full border border-border bg-[var(--card-elevated)] px-2 py-0.5 text-xs"
+                    >
+                      {TRAINING_CATEGORY_OPTIONS.find((o) => o.value === cat)?.label || cat}
+                    </span>
+                  ))}
+                </div>
               ) : (
-                <span className="text-muted">Not set</span>
+                <span className="text-muted text-xs">Not set</span>
               ),
           },
           {
@@ -168,105 +160,16 @@ export default function InstructorsPage() {
             key: "actions",
             header: "",
             hideable: false,
-            cell: (r) =>
-              canManage || r.id === school.member ? (
-                <div className="flex gap-1.5" onClick={(e) => e.stopPropagation()}>
-                  <Link href={`/instructors/${r.id}`} className="btn-secondary text-xs">
-                    Workspace
-                  </Link>
-                  <button
-                    type="button"
-                    className="btn-secondary text-xs"
-                    onClick={() => setSelected(r)}
-                  >
-                    Quick edit
-                  </button>
-                </div>
-              ) : null,
+            cell: (r) => (
+              <div onClick={(e) => e.stopPropagation()}>
+                <Link href={`/instructors/${r.id}`} className="btn-secondary text-xs">
+                  Workspace
+                </Link>
+              </div>
+            ),
           },
         ]}
       />
-
-      <Drawer
-        open={Boolean(selected)}
-        title={selected?.name || "Instructor profile"}
-        description="Update availability, vehicle categories, and operational notes."
-        onClose={() => setSelected(null)}
-      >
-        {selected && (
-          <form onSubmit={save} className="grid gap-4">
-            <label>
-              Display name
-              <input
-                required
-                name="display_name"
-                defaultValue={selected.name}
-              />
-            </label>
-            <label>
-              Phone
-              <input name="phone" defaultValue={selected.phone || ""} />
-            </label>
-            <label>
-              Engagement status
-              <select
-                name="engagement_status"
-                defaultValue={selected.engagement_status}
-              >
-                <option value="active">Active</option>
-                <option value="on_leave">On leave</option>
-                <option value="inactive">Inactive</option>
-              </select>
-            </label>
-            <label>
-              Vehicle categories (comma-separated)
-              <input
-                name="vehicle_categories"
-                defaultValue={(selected.vehicle_categories ?? []).join(", ")}
-                placeholder="two_wheeler, lmv"
-              />
-            </label>
-            <label>
-              Working days (comma-separated)
-              <input
-                name="working_days"
-                defaultValue={(selected.working_days ?? []).join(", ")}
-                placeholder="mon, tue, wed, thu, fri, sat"
-              />
-            </label>
-            <label>
-              Preferred shifts (comma-separated)
-              <input
-                name="preferred_shifts"
-                defaultValue={(selected.preferred_shifts ?? []).join(", ")}
-                placeholder="morning, evening"
-              />
-            </label>
-            <label>
-              Service areas (comma-separated)
-              <input
-                name="service_areas"
-                defaultValue={(selected.service_areas ?? []).join(", ")}
-                placeholder="Kakkanad, Edappally"
-              />
-            </label>
-            <label>
-              Driving licence reference
-              <input
-                name="licence_number"
-                defaultValue={selected.licence_number || ""}
-              />
-            </label>
-            <label>
-              Notes
-              <input name="notes" defaultValue={selected.notes || ""} />
-            </label>
-            <button type="submit" disabled={busy} className="btn">
-              Save profile
-            </button>
-          </form>
-        )}
-      </Drawer>
     </div>
   );
 }

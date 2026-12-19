@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.core.pagination import paginate_scalars, resolve_sort
 from app.core.permissions import Actor, Member, member, roles
+from app.core.preferences import InstructorPreference, normalize_instructor_preference
 from app.core.security import audit, now, require
 from app.db.models import (
     Course,
@@ -168,6 +169,7 @@ class EnquiryCreate(BaseModel):
     pickup_required: bool = False
     pickup_address: str | None = Field(None, max_length=300)
     preferred_instructor_id: UUID | None = None
+    instructor_preference: InstructorPreference | None = None
     assigned_member_id: UUID | None = None
     referral_code: str | None = Field(None, max_length=32)
     next_followup_at: datetime | None = None
@@ -189,6 +191,7 @@ class EnquiryUpdate(BaseModel):
     pickup_required: bool | None = None
     pickup_address: str | None = Field(None, max_length=300)
     preferred_instructor_id: UUID | None = None
+    instructor_preference: InstructorPreference | None = None
     assigned_member_id: UUID | None = None
     status: Literal[
         "NEW",
@@ -423,6 +426,7 @@ def create_enquiry(data: EnquiryCreate, db: DB, m: Member, actor: Actor):
         pickup_required=data.pickup_required,
         pickup_address=data.pickup_address,
         preferred_instructor_id=data.preferred_instructor_id,
+        instructor_preference=normalize_instructor_preference(data.instructor_preference) or "no_preference",
         assigned_member_id=assignee,
         referral_code_id=ref_id,
         next_followup_at=data.next_followup_at,
@@ -471,7 +475,12 @@ def create_enquiry(data: EnquiryCreate, db: DB, m: Member, actor: Actor):
         name=enq.name,
         exclude_enquiry_id=enq.id,
     )
-    return {"id": str(enq.id), "enquiry_code": code, "potential_duplicates": dupes}
+    return {
+        "id": str(enq.id),
+        "enquiry_code": code,
+        "instructor_preference": enq.instructor_preference,
+        "potential_duplicates": dupes,
+    }
 
 
 @router.get("/enquiries/{enquiry_id}")
@@ -514,6 +523,7 @@ def get_enquiry(enquiry_id: UUID, db: DB, m: Member):
         "course_id": str(enq.course_id) if enq.course_id else None,
         "learner_licence_status": enq.learner_licence_status,
         "preferred_timings": enq.preferred_timings,
+        "instructor_preference": enq.instructor_preference,
         "pickup_required": enq.pickup_required,
         "pickup_address": enq.pickup_address,
         "preferred_instructor_id": str(enq.preferred_instructor_id)
@@ -649,6 +659,7 @@ def update_enquiry(
         "course_id",
         "learner_licence_status",
         "preferred_timings",
+        "instructor_preference",
         "pickup_required",
         "pickup_address",
         "preferred_instructor_id",

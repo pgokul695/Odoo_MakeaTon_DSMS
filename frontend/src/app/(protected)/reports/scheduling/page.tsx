@@ -21,6 +21,20 @@ type SchedulingPayload = {
     no_shows: number;
     cancellation_rate_pct: number | null;
     recovery_cases: number;
+    woman_preference_lessons?: number;
+    preference_fulfilled_pct?: number | null;
+    unfulfilled_strict_requests?: number;
+    active_woman_instructors?: number;
+    total_active_instructors?: number;
+  };
+  preference_capacity?: {
+    woman_preference_lessons: number;
+    strict_woman_lessons: number;
+    fulfilled_count: number;
+    fulfilled_pct: number | null;
+    unfulfilled_strict_requests: number;
+    active_woman_instructors: number;
+    total_active_instructors: number;
   };
   heatmap: Array<{ dow: number; hour: number; count: number }>;
   by_status: Array<{ name: string; value: number }>;
@@ -97,6 +111,38 @@ export default function SchedulingReportPage() {
               <span className="text-xl font-bold">{data.summary.recovery_cases}</span>
             </div>
           </div>
+
+          {data.preference_capacity && (
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <div className="panel grid gap-1">
+                <span className="text-xs text-muted">Woman-preference lessons</span>
+                <span className="text-xl font-bold">
+                  {data.preference_capacity.woman_preference_lessons}
+                </span>
+              </div>
+              <div className="panel grid gap-1">
+                <span className="text-xs text-muted">Preferences fulfilled</span>
+                <span className="text-xl font-bold">
+                  {data.preference_capacity.fulfilled_pct !== null
+                    ? `${data.preference_capacity.fulfilled_pct}%`
+                    : "Unavailable"}
+                </span>
+              </div>
+              <div className="panel grid gap-1">
+                <span className="text-xs text-muted">Unfulfilled strict requests</span>
+                <span className="text-xl font-bold">
+                  {data.preference_capacity.unfulfilled_strict_requests}
+                </span>
+              </div>
+              <div className="panel grid gap-1">
+                <span className="text-xs text-muted">Active woman instructors</span>
+                <span className="text-xl font-bold">
+                  {data.preference_capacity.active_woman_instructors} /{" "}
+                  {data.preference_capacity.total_active_instructors}
+                </span>
+              </div>
+            </div>
+          )}
 
           <EChart
             title="Day-of-week × Hour demand heatmap"

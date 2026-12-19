@@ -202,6 +202,16 @@ export default function PublicInterestFormPage() {
                         <option value="whatsapp">WhatsApp</option>
                         <option value="email">Email</option>
                       </select>
+                    ) : fld.key === "instructor_preference" ? (
+                      <select
+                        required={fld.required}
+                        value={val || "no_preference"}
+                        onChange={(e) => setVal(e.target.value)}
+                      >
+                        <option value="no_preference">No preference</option>
+                        <option value="prefer_woman">Prefer a woman instructor</option>
+                        <option value="woman_only">Woman instructor only</option>
+                      </select>
                     ) : fld.key === "preferred_start_date" ? (
                       <input
                         type="date"

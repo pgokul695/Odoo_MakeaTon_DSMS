@@ -917,6 +917,36 @@ def reports_scheduling(
         or 0
     )
 
+    pref_rows = db.execute(
+        select(
+            ScheduledLesson.instructor_preference_snapshot,
+            ScheduledLesson.preference_exception_accepted,
+            ScheduledLesson.status,
+            hr_expr,
+        ).filter(
+            ScheduledLesson.school_id == school_id,
+            ScheduledLesson.planned_start_at >= rng["start_utc"],
+            ScheduledLesson.planned_start_at < rng["end_utc"],
+            ScheduledLesson.instructor_preference_snapshot.in_(["prefer_woman", "woman_only"]),
+        )
+    ).all()
+    woman_pref_total = len(pref_rows)
+    strict_total = sum(1 for p, _, _, _ in pref_rows if p == "woman_only")
+    fulfilled_cnt = sum(
+        1 for _, exc, st, _ in pref_rows if not exc and st != "RESCHEDULING_REQUIRED"
+    )
+    unfulfilled_strict = sum(
+        1 for p, _, st, _ in pref_rows if p == "woman_only" and st == "RESCHEDULING_REQUIRED"
+    )
+    morning_req = sum(1 for _, _, _, h in pref_rows if int(h or 0) < 12)
+    afternoon_req = sum(1 for _, _, _, h in pref_rows if 12 <= int(h or 0) < 17)
+    evening_req = sum(1 for _, _, _, h in pref_rows if int(h or 0) >= 17)
+
+    active_insts = db.scalars(
+        select(Instructor).filter_by(school_id=school_id, engagement_status="active")
+    ).all()
+    woman_inst_count = sum(1 for i in active_insts if i.gender == "woman")
+
     trend = _series_buckets(
         db,
         ScheduledLesson.planned_start_at,
@@ -937,6 +967,29 @@ def reports_scheduling(
             "no_shows": no_shows,
             "cancellation_rate_pct": round((cancelled / total_lsn) * 100, 1) if total_lsn else None,
             "recovery_cases": rec_count,
+            "woman_preference_lessons": woman_pref_total,
+            "preference_fulfilled_pct": round((fulfilled_cnt / woman_pref_total) * 100, 1)
+            if woman_pref_total
+            else None,
+            "unfulfilled_strict_requests": unfulfilled_strict,
+            "active_woman_instructors": woman_inst_count,
+            "total_active_instructors": len(active_insts),
+        },
+        "preference_capacity": {
+            "woman_preference_lessons": woman_pref_total,
+            "strict_woman_lessons": strict_total,
+            "fulfilled_count": fulfilled_cnt,
+            "fulfilled_pct": round((fulfilled_cnt / woman_pref_total) * 100, 1)
+            if woman_pref_total
+            else None,
+            "unfulfilled_strict_requests": unfulfilled_strict,
+            "active_woman_instructors": woman_inst_count,
+            "total_active_instructors": len(active_insts),
+            "demand_by_shift": [
+                {"name": "Morning (<12:00)", "value": morning_req},
+                {"name": "Afternoon (12:00-17:00)", "value": afternoon_req},
+                {"name": "Evening (17:00+)", "value": evening_req},
+            ],
         },
         "heatmap": [{"dow": int(d), "hour": int(h), "count": int(c)} for d, h, c in hm_rows],
         "by_status": [{"name": k.replace("_", " "), "value": v} for k, v in status_map.items()],

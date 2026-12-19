@@ -169,6 +169,7 @@ export default function EnquiriesPage() {
         source: String(fd.get("source") || "office"),
         preferred_contact: String(fd.get("preferred_contact") || "phone"),
         course_id: courseId || null,
+        instructor_preference: String(fd.get("instructor_preference") || "no_preference"),
         referral_code: refCode || null,
         notes: String(fd.get("notes") || "") || null,
       });
@@ -503,6 +504,14 @@ export default function EnquiriesPage() {
           <label>
             Referral code (optional)
             <input name="referral_code" placeholder="FIRSTGEAR-ISHA" />
+          </label>
+          <label>
+            Instructor preference
+            <select name="instructor_preference" defaultValue="no_preference">
+              <option value="no_preference">No preference</option>
+              <option value="prefer_woman">Prefer a woman instructor</option>
+              <option value="woman_only">Woman instructor only</option>
+            </select>
           </label>
           <label>
             Notes

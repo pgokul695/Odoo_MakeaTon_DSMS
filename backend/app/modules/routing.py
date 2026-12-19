@@ -77,6 +77,7 @@ class PreviewRequestItem(BaseModel):
     vehicle_category: Literal["car", "two_wheeler"] = "car"
     required_qualification: str | None = None
     preferred_instructor_id: str | None = None
+    instructor_preference: str = "no_preference"
     familiar_vehicle_id: str | None = None
     locked: bool = False
     locked_vehicle_id: str | None = None
@@ -286,6 +287,7 @@ def _load_school_resources(db: DB, school_id: UUID) -> list[FleetResourceInput]:
                 start_label=v.location_label or (school.location_label if school else None),
                 instructor_id=str(inst.member_id),
                 instructor_name=inst.display_name or u.name,
+                instructor_gender=inst.gender or "not_specified",
                 instructor_qualifications=tuple(qual_map.get(inst.member_id, [])),
                 shift_intervals=tuple(shift_map.get(inst.member_id, [(360, 1200)])),
                 operational_ok=(v.operational_status == "available" and v.id not in restr_vids),
@@ -325,6 +327,7 @@ async def preview_route_optimization(
                     vehicle_category=r.vehicle_category,
                     required_qualification=r.required_qualification,
                     preferred_instructor_id=r.preferred_instructor_id,
+                    instructor_preference=r.instructor_preference,
                     familiar_vehicle_id=r.familiar_vehicle_id,
                     locked=r.locked,
                     locked_vehicle_id=r.locked_vehicle_id,

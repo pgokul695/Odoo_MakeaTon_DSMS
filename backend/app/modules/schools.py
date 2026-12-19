@@ -18,12 +18,20 @@ from app.core.permissions import (
     roles,
 )
 from app.core.security import audit, lock, now, require
+from app.core.preferences import (
+    InstructorPreference,
+    instructor_matches_preference,
+    normalize_gender,
+    normalize_instructor_preference,
+)
 from app.db.models import (
     Audit,
     Course,
     Enrollment,
     Guardian,
     Instructor,
+    InstructorQualification,
+    InstructorShift,
     Invoice,
     Learner,
     Membership,
@@ -168,6 +176,7 @@ def list_learners(db: DB, m: Member):
             "instructor_id": str(learner_row.instructor_id)
             if learner_row.instructor_id
             else None,
+            "instructor_preference": learner_row.instructor_preference,
             "can_edit": learner_row.member_id == m.id or bool(r & {"owner", "admin"}),
         }
         for learner_row, _, user_row in rows
@@ -181,6 +190,7 @@ def list_learners_paged(
     q: str = Query("", max_length=120),
     status: str = Query("all"),
     instructor_id: str = Query("all"),
+    instructor_preference: str = Query("all"),
     sort_by: Literal["name", "joined", "status"] = Query("name"),
     sort_dir: Literal["asc", "desc"] = Query("asc"),
     group_by: Literal["none", "instructor", "status"] = Query("none"),
@@ -220,6 +230,8 @@ def list_learners_paged(
             stmt = stmt.filter(Learner.instructor_id == UUID(instructor_id))
         except ValueError:
             pass
+    if instructor_preference != "all":
+        stmt = stmt.filter(Learner.instructor_preference == instructor_preference)
     if status != "all":
         enr_sub = select(Enrollment.learner_id).filter_by(school_id=sid, status=status)
         if status == "NONE":
@@ -310,6 +322,7 @@ def list_learners_paged(
                 "training_category": lr.vehicle_interest,
                 "instructor_id": str(lr.instructor_id) if lr.instructor_id else None,
                 "instructor_name": inst_names.get(lr.instructor_id) if lr.instructor_id else None,
+                "instructor_preference": lr.instructor_preference,
                 "completed_lessons": lesson_counts.get(lr.member_id, 0),
                 "enrollment_status": enr.status if enr else "NONE",
                 "outstanding_paise": due,
@@ -838,9 +851,20 @@ def read(mid: UUID, db: DB, m: Member):
         "driving_licence_status": p.driving_licence_status,
         "pickup_required": p.pickup_required,
         "pickup_address": p.pickup_address,
+        "instructor_preference": p.instructor_preference,
         "instructor_id": str(p.instructor_id) if p.instructor_id else None,
         "notes": p.notes if (r & {"owner", "admin", "office", "instructor"}) else None,
         "can_edit": mid == m.id or bool(r & {"owner", "admin", "office"}),
+        "can_edit_preference": mid == m.id
+        or bool(r & {"owner", "admin", "office"})
+        or bool(
+            "parent" in r
+            and db.scalar(
+                select(Guardian.id).filter_by(
+                    school_id=m.school_id, parent_id=m.id, learner_id=mid, active=True
+                )
+            )
+        ),
         "can_assign_instructor": bool(r & {"owner", "admin", "office"}),
     }
 
@@ -859,6 +883,7 @@ class LearnerProfileUpdate(BaseModel):
     driving_licence_status: Literal["none", "applied", "active", "expired"] | None = None
     pickup_required: bool | None = None
     pickup_address: str | None = Field(None, max_length=300)
+    instructor_preference: InstructorPreference | None = None
     instructor_id: UUID | None = None
     notes: str | None = Field(None, max_length=1000)
 
@@ -874,7 +899,22 @@ def update_learner_profile(
     p = learner(db, m, mid)
     r = roles(db, m)
     privileged = bool(r & {"owner", "admin", "office"})
-    require(mid == m.id or privileged, 403, "Cannot modify this learner profile")
+    is_linked_parent = bool(
+        "parent" in r
+        and db.scalar(
+            select(Guardian.id).filter_by(
+                school_id=m.school_id, parent_id=m.id, learner_id=mid, active=True
+            )
+        )
+    )
+    can_edit_full = mid == m.id or privileged
+    if not can_edit_full:
+        require(
+            is_linked_parent
+            and data.model_fields_set <= {"instructor_preference"},
+            403,
+            "Cannot modify this learner profile",
+        )
     if "instructor_id" in data.model_fields_set:
         require(privileged, 403, "Only staff can assign an instructor")
         if data.instructor_id is not None:
@@ -888,6 +928,16 @@ def update_learner_profile(
     if "notes" in data.model_fields_set:
         require(privileged, 403, "Only staff can edit internal learner notes")
         p.notes = data.notes
+
+    pref_changed = False
+    if "instructor_preference" in data.model_fields_set:
+        try:
+            new_pref = normalize_instructor_preference(data.instructor_preference)
+        except ValueError as exc:
+            require(False, 422, str(exc))
+        if new_pref != p.instructor_preference:
+            p.instructor_preference = new_pref or "no_preference"
+            pref_changed = True
 
     for field in (
         "display_name",
@@ -909,7 +959,40 @@ def update_learner_profile(
     if not p.learner_code:
         p.learner_code = f"LRN-{str(mid)[:8].upper()}"
     audit(db, "learner.profile_updated", p, actor, m.school_id)
-    return {"ok": True}
+
+    affected_future_lessons: list[dict] = []
+    if pref_changed:
+        cur_now = now()
+        future_lessons = db.execute(
+            select(ScheduledLesson, Instructor)
+            .outerjoin(
+                Instructor,
+                (Instructor.school_id == ScheduledLesson.school_id)
+                & (Instructor.member_id == ScheduledLesson.instructor_id),
+            )
+            .filter(
+                ScheduledLesson.school_id == m.school_id,
+                ScheduledLesson.learner_id == mid,
+                ScheduledLesson.status == "CONFIRMED",
+                ScheduledLesson.planned_start_at > cur_now,
+            )
+            .order_by(ScheduledLesson.planned_start_at.asc())
+        ).all()
+        for l_row, inst_row in future_lessons:
+            if inst_row is not None and not instructor_matches_preference(
+                inst_row.gender, p.instructor_preference
+            ):
+                affected_future_lessons.append(
+                    {
+                        "lesson_id": str(l_row.id),
+                        "lesson_code": l_row.lesson_code,
+                        "planned_start_at": l_row.planned_start_at.isoformat(),
+                        "instructor_id": str(l_row.instructor_id),
+                        "instructor_gender": inst_row.gender,
+                    }
+                )
+
+    return {"ok": True, "affected_future_lessons": affected_future_lessons}
 
 
 @router.get("/instructors")
@@ -956,6 +1039,7 @@ def list_instructors_paged(
     q: str = Query("", max_length=120),
     category: str = Query("all"),
     status: str = Query("all"),
+    gender: str = Query("all"),
     sort_by: Literal["name", "status"] = Query("name"),
     sort_dir: Literal["asc", "desc"] = Query("asc"),
     page: int = Query(1, ge=1),
@@ -975,6 +1059,11 @@ def list_instructors_paged(
     )
     if status != "all":
         stmt = stmt.filter(Instructor.engagement_status == status)
+    if gender != "all":
+        try:
+            stmt = stmt.filter(Instructor.gender == normalize_gender(gender))
+        except ValueError:
+            pass
     if q.strip():
         pat = f"%{q.strip()}%"
         stmt = stmt.filter(
@@ -1009,6 +1098,7 @@ def list_instructors_paged(
                 "service_areas": inst.service_areas or [],
                 "licence_number": inst.licence_number,
                 "licence_expiry": inst.licence_expiry.isoformat() if inst.licence_expiry else None,
+                "gender": inst.gender or "not_specified",
                 "notes": inst.notes,
                 "licence_review_status": inst.licence_review_status,
             }
@@ -1034,11 +1124,91 @@ class InstructorProfileUpdate(BaseModel):
         "USER_DOCUMENT",
         "MOCK_MORTH",
     ] | None = None
-    gender: Literal["female", "male", "non_binary", "prefer_not_to_say"] | None = None
+    gender: Literal[
+        "woman",
+        "man",
+        "non_binary",
+        "another_identity",
+        "prefer_not_to_disclose",
+        "not_specified",
+        "female",
+        "male",
+        "prefer_not_to_say",
+    ] | None = None
     working_days: list[str] | None = Field(None, max_length=7)
     preferred_shifts: list[str] | None = Field(None, max_length=5)
     service_areas: list[str] | None = Field(None, max_length=20)
     notes: str | None = Field(None, max_length=1000)
+
+
+@router.get("/instructors/{mid}")
+def get_instructor_detail(mid: UUID, db: DB, m: Member):
+    r = roles(db, m)
+    require(mid == m.id or (r & {"owner", "admin", "office", "instructor"}), 403, "Access denied")
+    row = db.execute(
+        select(Instructor, Membership, User)
+        .join(
+            Membership,
+            (Membership.school_id == Instructor.school_id)
+            & (Membership.id == Instructor.member_id),
+        )
+        .join(User, User.id == Membership.user_id)
+        .filter(Instructor.school_id == m.school_id, Instructor.member_id == mid)
+    ).first()
+    require(row is not None, 404, "Instructor not found")
+    inst, mem, u = row
+    quals = db.scalars(
+        select(InstructorQualification)
+        .filter_by(school_id=m.school_id, instructor_id=mid)
+        .order_by(InstructorQualification.qualification_code)
+    ).all()
+    shifts = db.scalars(
+        select(InstructorShift)
+        .filter_by(school_id=m.school_id, instructor_id=mid, active=True)
+        .order_by(InstructorShift.day_of_week, InstructorShift.start_time)
+    ).all()
+    return {
+        "id": str(inst.member_id),
+        "name": inst.display_name or u.name,
+        "account_name": u.name,
+        "phone": inst.phone or u.phone,
+        "email": u.email,
+        "active": mem.active,
+        "engagement_status": inst.engagement_status,
+        "gender": inst.gender or "not_specified",
+        "vehicle_categories": inst.vehicle_categories or [],
+        "working_days": inst.working_days or [],
+        "preferred_shifts": inst.preferred_shifts or [],
+        "service_areas": inst.service_areas or [],
+        "licence_number": inst.licence_number,
+        "licence_expiry": inst.licence_expiry.isoformat() if inst.licence_expiry else None,
+        "licence_review_status": inst.licence_review_status,
+        "licence_source_type": inst.licence_source_type,
+        "notes": inst.notes,
+        "can_edit": mid == m.id or bool(r & {"owner", "admin", "office"}),
+        "qualifications": [
+            {
+                "id": str(q.id),
+                "qualification_code": q.qualification_code,
+                "label": q.vehicle_category.replace("_", " ").title(),
+                "status": q.review_status,
+                "valid_from": None,
+                "valid_to": q.valid_upto.isoformat() if q.valid_upto else None,
+                "notes": None,
+            }
+            for q in quals
+        ],
+        "shifts": [
+            {
+                "id": str(s.id),
+                "day_of_week": s.day_of_week,
+                "start_time": s.start_time,
+                "end_time": s.end_time,
+                "shift_label": s.shift_label,
+            }
+            for s in shifts
+        ],
+    }
 
 
 @router.patch("/instructors/{mid}")
@@ -1056,7 +1226,13 @@ def update_instructor(
     )
     require(inst is not None, 404, "Instructor unavailable")
     for field in data.model_fields_set:
-        setattr(inst, field, getattr(data, field))
+        if field == "gender":
+            try:
+                inst.gender = normalize_gender(data.gender)
+            except ValueError as exc:
+                require(False, 422, str(exc))
+        else:
+            setattr(inst, field, getattr(data, field))
     audit(db, "instructor.profile_updated", inst, actor, m.school_id)
     return {"ok": True}
 

@@ -1,5 +1,6 @@
 import math
 
+from app.core.preferences import instructor_matches_preference
 from app.integrations.routing import GeoPoint, TravelMatrix
 from app.optimization.models import (
     CandidateRoute,
@@ -78,7 +79,14 @@ def validate_solution(
             ):
                 violations.append(
                     f"Instructor {res.instructor_name} lacks qualification "
-                    f"{req.required_qualification} for {req.request_id}"
+                    f"{req.required_qualification}"
+                )
+            if req.instructor_preference == "woman_only" and not instructor_matches_preference(
+                res.instructor_gender, "woman_only"
+            ):
+                violations.append(
+                    f"Strict woman_only preference violated for {req.request_id} "
+                    f"by instructor {res.instructor_name}"
                 )
             if stop.start_min < req.earliest_start_min or stop.start_min > req.latest_start_min:
                 violations.append(

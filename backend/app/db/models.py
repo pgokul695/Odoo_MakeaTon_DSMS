@@ -92,7 +92,7 @@ class Instructor(Profile, Base):
         default="UNREVIEWED", server_default="UNREVIEWED"
     )
     licence_source_type: Mapped[str | None]
-    gender: Mapped[str | None]
+    gender: Mapped[str] = col(default="not_specified", server_default="not_specified")
     working_days: Mapped[list] = col(JSON, default=list)
     preferred_shifts: Mapped[list] = col(JSON, default=list)
     service_areas: Mapped[list] = col(JSON, default=list)
@@ -129,6 +129,9 @@ class Learner(Profile, Base):
     driving_licence_status: Mapped[str] = col(default="none", server_default="none")
     pickup_required: Mapped[bool] = col(default=False, server_default="false")
     pickup_address: Mapped[str | None]
+    instructor_preference: Mapped[str] = col(
+        default="no_preference", server_default="no_preference"
+    )
     location_label: Mapped[str | None]
     latitude: Mapped[float | None]
     longitude: Mapped[float | None]
@@ -334,6 +337,9 @@ class Enquiry(Tenant, Base):
     pickup_required: Mapped[bool] = col(default=False, server_default="false")
     pickup_address: Mapped[str | None]
     preferred_instructor_id: Mapped[UUID | None]
+    instructor_preference: Mapped[str] = col(
+        default="no_preference", server_default="no_preference"
+    )
     assigned_member_id: Mapped[UUID | None]
     referral_code_id: Mapped[UUID | None]
     interest_form_id: Mapped[UUID | None]
@@ -435,6 +441,7 @@ class Enrollment(Tenant, Base):
     pickup_required: Mapped[bool] = col(default=False, server_default="false")
     pickup_address: Mapped[str | None]
     preferred_instructor_id: Mapped[UUID | None]
+    instructor_preference: Mapped[str | None]
     created_by_member_id: Mapped[UUID]
     approved_by_member_id: Mapped[UUID | None]
     approved_at: Mapped[datetime | None]
@@ -1080,6 +1087,13 @@ class ScheduledLesson(Tenant, Base):
     cancellation_reason: Mapped[str | None]
     cancelled_by_category: Mapped[str | None]
     execution_notes: Mapped[str | None]
+    instructor_preference_snapshot: Mapped[str] = col(
+        default="no_preference", server_default="no_preference"
+    )
+    preference_exception_accepted: Mapped[bool] = col(
+        default=False, server_default="false"
+    )
+    preference_exception_note: Mapped[str | None]
     created_by_member_id: Mapped[UUID]
     idempotency_key: Mapped[str | None]
     updated: Mapped[datetime] = col(server_default=func.now(), onupdate=func.now())
@@ -1165,6 +1179,10 @@ class ScheduleRecoveryCase(Tenant, Base):
     proposed_start_at: Mapped[datetime | None]
     proposed_end_at: Mapped[datetime | None]
     resolution_note: Mapped[str | None]
+    requires_preference_confirmation: Mapped[bool] = col(
+        default=False, server_default="false"
+    )
+    preference_exception_note: Mapped[str | None]
     last_error: Mapped[str | None]
     idempotency_key: Mapped[str | None]
     resolved_at: Mapped[datetime | None]

@@ -93,6 +93,8 @@ export default function SchedulePage() {
   const [selectedEnrollmentId, setSelectedEnrollmentId] = useState<string>("");
 
   const [showBook, setShowBook] = useState(false);
+  const [womanOnlyFilter, setWomanOnlyFilter] = useState(false);
+  const [acceptException, setAcceptException] = useState(false);
   const [slots, setSlots] = useState<SlotOption[]>([]);
   const [cancelTarget, setCancelTarget] = useState<{ lesson: LessonItem; message: string } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -165,6 +167,8 @@ export default function SchedulePage() {
         duration_minutes: "45",
       });
       if (selectedLearnerId) qs.set("learner_id", selectedLearnerId);
+      if (selectedEnrollmentId) qs.set("enrollment_id", selectedEnrollmentId);
+      if (womanOnlyFilter) qs.set("woman_only", "true");
       const res = await api<{ slots: SlotOption[] }>(
         `/schools/${school.id}/scheduling/availability?${qs.toString()}`,
       );
@@ -190,6 +194,7 @@ export default function SchedulePage() {
         duration_minutes: 45,
         instructor_id: slot.instructor_id,
         vehicle_id: slot.vehicle_id,
+        accept_preference_exception: acceptException,
       });
       setShowBook(false);
       setFeedback("Lesson booked and resources reserved.");
@@ -650,6 +655,24 @@ export default function SchedulePage() {
               </select>
             </label>
           )}
+          <div className="flex flex-wrap gap-3 text-xs">
+            <label className="inline-flex items-center gap-2 font-normal">
+              <input
+                type="checkbox"
+                checked={womanOnlyFilter}
+                onChange={(e) => setWomanOnlyFilter(e.target.checked)}
+              />
+              <span>Woman instructor only</span>
+            </label>
+            <label className="inline-flex items-center gap-2 font-normal">
+              <input
+                type="checkbox"
+                checked={acceptException}
+                onChange={(e) => setAcceptException(e.target.checked)}
+              />
+              <span>Allow alternative if flexible preference unavailable</span>
+            </label>
+          </div>
           <div className="flex gap-2 items-end">
             <label className="grid gap-1 text-sm flex-1">
               <span>Date</span>

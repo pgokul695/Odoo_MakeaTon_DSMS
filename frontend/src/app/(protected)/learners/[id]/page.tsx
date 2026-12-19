@@ -13,6 +13,7 @@ import {
 import { RecordWorkspace } from "../../../../components/ui/RecordWorkspace";
 import { StatusBadge } from "../../../../components/ui/StatusBadge";
 import { api } from "../../../../lib/api";
+import { INSTRUCTOR_PREFERENCE_OPTIONS } from "../../../../lib/preferences";
 
 type LearnerProfile = {
   id: string;
@@ -28,9 +29,11 @@ type LearnerProfile = {
   driving_licence_status: string;
   pickup_required: boolean;
   pickup_address: string | null;
+  instructor_preference: string;
   instructor_id: string | null;
   instructor_name: string | null;
   can_edit: boolean;
+  can_edit_preference?: boolean;
   can_assign_instructor: boolean;
 };
 
@@ -69,6 +72,9 @@ export default function LearnerWorkspacePage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [affectedLessons, setAffectedLessons] = useState<
+    Array<{ lesson_id: string; lesson_code: string; planned_start_at: string }>
+  >([]);
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
 
@@ -131,21 +137,30 @@ export default function LearnerWorkspacePage() {
     setNotice("");
     const fd = new FormData(e.currentTarget);
     const instId = String(fd.get("instructor_id") || "");
+    const pref = String(fd.get("instructor_preference") || "no_preference");
     try {
-      await api(
-        `/schools/${school.id}/learners/${profile.id}`,
-        {
-          display_name: String(fd.get("display_name") || "").trim(),
-          phone: String(fd.get("phone") || "").trim() || null,
-          address: String(fd.get("address") || "").trim() || null,
-          preferred_contact: String(fd.get("preferred_contact") || "phone"),
-          vehicle_interest: String(fd.get("vehicle_interest") || "") || null,
-          pickup_required: fd.get("pickup_required") === "on",
-          pickup_address: String(fd.get("pickup_address") || "").trim() || null,
-          ...(profile.can_assign_instructor ? { instructor_id: instId || null } : {}),
-        },
-        "PATCH",
-      );
+      const payload = profile.can_edit
+        ? {
+            display_name: String(fd.get("display_name") || "").trim(),
+            phone: String(fd.get("phone") || "").trim() || null,
+            address: String(fd.get("address") || "").trim() || null,
+            preferred_contact: String(fd.get("preferred_contact") || "phone"),
+            vehicle_interest: String(fd.get("vehicle_interest") || "") || null,
+            pickup_required: fd.get("pickup_required") === "on",
+            pickup_address: String(fd.get("pickup_address") || "").trim() || null,
+            instructor_preference: pref,
+            ...(profile.can_assign_instructor ? { instructor_id: instId || null } : {}),
+          }
+        : { instructor_preference: pref };
+      const res = await api<{
+        ok: boolean;
+        affected_future_lessons?: Array<{
+          lesson_id: string;
+          lesson_code: string;
+          planned_start_at: string;
+        }>;
+      }>(`/schools/${school.id}/learners/${profile.id}`, payload, "PATCH");
+      setAffectedLessons(res.affected_future_lessons || []);
       setNotice("Learner profile saved.");
       await load();
     } catch (err) {
@@ -208,6 +223,20 @@ export default function LearnerWorkspacePage() {
       onRetry={() => void load()}
     >
       {notice && <div className="panel text-sm border-[var(--primary)]/40">{notice}</div>}
+      {affectedLessons.length > 0 && (
+        <div role="alert" className="grid gap-1 text-xs">
+          <strong>
+            {affectedLessons.length} confirmed future lesson(s) do not match your updated
+            instructor preference and were not silently modified:
+          </strong>
+          <div>
+            {affectedLessons.map((l) => l.lesson_code).join(", ")}.{" "}
+            <Link href="/schedule" className="underline">
+              Open Schedule to reschedule
+            </Link>
+          </div>
+        </div>
+      )}
 
       {profile && tab === "overview" && (
         <form onSubmit={saveProfile} onChange={() => setDirty(true)} className="grid gap-4">
@@ -247,6 +276,19 @@ export default function LearnerWorkspacePage() {
                 <option value="">Unspecified</option>
                 <option value="car">Car</option>
                 <option value="two_wheeler">Two-wheeler</option>
+              </select>
+            </FormField>
+            <FormField label="Instructor preference" hint="Does not require disclosing learner gender.">
+              <select
+                name="instructor_preference"
+                defaultValue={profile.instructor_preference || "no_preference"}
+                disabled={!(profile.can_edit || profile.can_edit_preference)}
+              >
+                {INSTRUCTOR_PREFERENCE_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
               </select>
             </FormField>
             {profile.can_assign_instructor && (
