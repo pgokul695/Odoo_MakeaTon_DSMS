@@ -21,9 +21,16 @@ This document is the authoritative status record of what is actually implemented
 - **Government Transport Integration Layer (Mock MoRTH)**: Unified synthetic `services/mock-morth/` FastAPI service (VAHAN, SARATHI, eChallan, dev-only simulation controls), normalized `TransportProvider` (`MockTransportProvider`) in `backend/app/integrations/morth.py`, idempotent `TransportRecord` reconciliation (`backend/app/modules/transport.py`), and `/transport` staging UI with official portal handoff links.
 - **Authenticated Application Shell, Command Palette & Workspaces**: Responsive desktop/mobile shell, portfolio-aligned `Ctrl+K` command palette, global search, personalised widgets, notification & Action Centre, and extension/capability registry.
 
+## Implemented on `feature/extended-operations` (Not Yet Merged to `main`)
+
+- **Simulator Management (`/simulators`)**: Simulator bay inventory (`ACTIVE`, `MAINTENANCE`, `INACTIVE`), non-conflicting session scheduling (isolated from road-lesson credits), competency scoring, and ECharts utilization analytics (`backend/app/modules/simulators.py`).
+- **Staff Management & Payroll (`/payroll`)**: Staff compensation profiles (`fixed`, `hourly`, `per_lesson`, `hybrid`), effective dates, attendance & teaching hours, payroll preview & overlap prevention, `DRAFT → REVIEW → APPROVED → PAID` workflow, line adjustments, payslips, CSV export, and accounting integration (`backend/app/modules/payroll.py`).
+- **Advanced Accounting (`/accounting`)**: Double-entry `ChartAccount`, `JournalEntry`, and `JournalLine` ledger, manual adjusting entries & reversals, General Ledger, Trial Balance, P&L, Balance Sheet, Receivables Ageing, Cash & Bank movements, Credit Notes, and Cross-Module Reconciliation (`backend/app/modules/accounting.py`).
+- **Multi-Branch Operations (`/branches`)**: Branch CRUD & deactivation guards, branch-scoped `BranchMembership` access control, header branch switcher & backend query filtering (`resolve_branch_filter`), vehicle & learner branch transfers, ECharts comparative analytics, and `FirstGear Driving Academy` CLI seeder (`backend/app/modules/branches.py`, `backend/app/scripts/seed_extensions_demo.py`).
+
 ## Planned (Not Yet Implemented)
 
-- Remaining Optional Business Extensions (`simulator`, `referrals_advanced`, `multi_branch`, `accounting_advanced`, `payroll`, `pickup_routing`, `analytics_advanced`, `whatsapp`) — registered as `planned` and cannot be enabled.
+- **Advanced Referrals (`referrals_advanced`)**: Registered as `planned` with `visible=False` in `backend/app/core/extensions.py` and cannot be enabled.
 
 ## Mock External Services & Credential-Gated Features
 
