@@ -327,7 +327,7 @@ def create_learner_profile(
 
 
 @router.get("/learners")
-def list_learners(db: DB, m: Member):
+def list_learners(db: DB, m: Member, lifecycle_status: str = Query("active")):
     sid = m.school_id
     r = roles(db, m)
     privileged = bool(r & {"owner", "admin", "office"})
@@ -339,8 +339,12 @@ def list_learners(db: DB, m: Member):
             & (Membership.id == Learner.member_id),
         )
         .join(User, User.id == Membership.user_id)
-        .filter(Learner.school_id == sid, Membership.active.is_(True))
+        .filter(Learner.school_id == sid)
     )
+    if lifecycle_status == "active":
+        stmt = stmt.filter(Learner.lifecycle_status == "active", Membership.active.is_(True))
+    elif lifecycle_status != "all":
+        stmt = stmt.filter(Learner.lifecycle_status == lifecycle_status)
     if not privileged:
         conditions = []
         if "student" in r:
@@ -380,6 +384,7 @@ def list_learners_paged(
     m: Member,
     q: str = Query("", max_length=120),
     status: str = Query("all"),
+    lifecycle_status: str = Query("active"),
     instructor_id: str = Query("all"),
     instructor_preference: str = Query("all"),
     sort_by: Literal["name", "joined", "status"] = Query("name"),
@@ -399,8 +404,12 @@ def list_learners_paged(
             & (Membership.id == Learner.member_id),
         )
         .join(User, User.id == Membership.user_id)
-        .filter(Learner.school_id == sid, Membership.active.is_(True))
+        .filter(Learner.school_id == sid)
     )
+    if lifecycle_status == "active":
+        stmt = stmt.filter(Learner.lifecycle_status == "active", Membership.active.is_(True))
+    elif lifecycle_status != "all":
+        stmt = stmt.filter(Learner.lifecycle_status == lifecycle_status)
     if not privileged:
         conditions = []
         if "student" in r:
@@ -519,6 +528,8 @@ def list_learners_paged(
                 "preference_review_required": lr.preference_review_required,
                 "completed_lessons": lesson_counts.get(lr.member_id, 0),
                 "enrollment_status": enr.status if enr else "NONE",
+                "lifecycle_status": lr.lifecycle_status,
+                "status_reason": lr.status_reason,
                 "outstanding_paise": due,
                 "payment_status": "PAID" if (enr and due == 0) else ("PENDING" if due > 0 else "NONE"),
                 "joined_at": mem.created.isoformat(),
@@ -1273,9 +1284,13 @@ def list_instructors_paged(
             & (Membership.id == Instructor.member_id),
         )
         .join(User, User.id == Membership.user_id)
-        .filter(Instructor.school_id == m.school_id, Membership.active.is_(True))
+        .filter(Instructor.school_id == m.school_id)
     )
-    if status != "all":
+    if status == "all":
+        stmt = stmt.filter(Membership.active.is_(True))
+    elif status == "active":
+        stmt = stmt.filter(Instructor.engagement_status == "active", Membership.active.is_(True))
+    else:
         stmt = stmt.filter(Instructor.engagement_status == status)
     if gender != "all":
         try:
@@ -1310,6 +1325,7 @@ def list_instructors_paged(
                 "phone": inst.phone or u.phone,
                 "email": u.email,
                 "engagement_status": inst.engagement_status,
+                "status_reason": inst.status_reason,
                 "vehicle_categories": inst.vehicle_categories or [],
                 "working_days": inst.working_days or [],
                 "preferred_shifts": inst.preferred_shifts or [],

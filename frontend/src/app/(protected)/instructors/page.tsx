@@ -78,8 +78,9 @@ export default function InstructorsPage() {
               onChange={(e) => table.setFilter("status", e.target.value)}
               className="w-auto min-h-10 text-sm"
             >
-              <option value="all">All statuses</option>
+              <option value="all">All active members</option>
               <option value="active">Active</option>
+              <option value="suspended">Suspended</option>
               <option value="on_leave">On leave</option>
               <option value="inactive">Inactive</option>
             </select>

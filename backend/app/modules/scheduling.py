@@ -433,6 +433,11 @@ def create_lesson_booking(
     require(lr is not None, 404, "Learner not found in school")
     lr_mem = member(db, school.id, data.learner_id)
     require(lr_mem.active, 409, "Learner membership is inactive")
+    require(
+        lr.lifecycle_status == "active",
+        409,
+        f"Learner profile is {lr.lifecycle_status} and cannot receive new bookings",
+    )
 
     end_at = data.planned_start_at + timedelta(minutes=data.duration_minutes)
 

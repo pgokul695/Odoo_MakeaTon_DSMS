@@ -12,6 +12,7 @@ import {
   useUnsavedChanges,
 } from "../../../../components/ui/FormLayout";
 import { RecordWorkspace } from "../../../../components/ui/RecordWorkspace";
+import { LifecycleAuditList, LifecycleDialog } from "../../../../components/ui/LifecycleControls";
 import { PhoneInput } from "../../../../components/ui/PhoneInput";
 import { StatusBadge } from "../../../../components/ui/StatusBadge";
 import { api } from "../../../../lib/api";
@@ -96,6 +97,37 @@ export default function InstructorWorkspacePage() {
   const [preferredShifts, setPreferredShifts] = useState<string[]>([]);
   const [serviceAreas, setServiceAreas] = useState<string[]>([]);
   const [areaDraft, setAreaDraft] = useState("");
+  const [lcModal, setLcModal] = useState<{ target: string; isDelete: boolean; title: string } | null>(null);
+  const [lcImpact, setLcImpact] = useState<{
+    can_delete: boolean;
+    blockers: string[];
+    upcoming_lessons?: number;
+    historical_lessons?: number;
+    assigned_learners?: number;
+    assigned_vehicles?: number;
+  } | null>(null);
+  const [otherInstructors, setOtherInstructors] = useState<Array<{ id: string; label: string }>>([]);
+  const [auditRefresh, setAuditRefresh] = useState(0);
+
+  async function openLifecycleModal(target: string, title: string, isDelete = false) {
+    if (!school || !id) return;
+    setError("");
+    try {
+      const [imp, instList] = await Promise.all([
+        api<typeof lcImpact>(`/schools/${school.id}/lifecycle/instructors/${id}/impact`),
+        api<{ items: Array<{ id: string; name: string; engagement_status: string }> }>(
+          `/schools/${school.id}/instructors/paged?status=active&page_size=100`,
+        ),
+      ]);
+      setLcImpact(imp);
+      setOtherInstructors(
+        instList.items.filter((x) => x.id !== id).map((x) => ({ id: x.id, label: x.name })),
+      );
+      setLcModal({ target, isDelete, title });
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
 
   useUnsavedChanges(dirty);
 
@@ -579,6 +611,88 @@ export default function InstructorWorkspacePage() {
           )}
         </div>
       )}
+
+      {instructor && school && (
+        <div className="panel grid gap-3 mt-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-base font-semibold">Lifecycle management</h2>
+              <p className="text-xs text-muted">
+                Suspend temporarily, deactivate while preserving history, reactivate, or permanently delete unused profiles.
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {instructor.engagement_status === "active" ? (
+                <>
+                  <button
+                    type="button"
+                    className="btn-secondary text-xs"
+                    onClick={() => void openLifecycleModal("suspended", "Suspend instructor")}
+                  >
+                    Suspend
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-secondary text-xs"
+                    onClick={() => void openLifecycleModal("inactive", "Deactivate instructor")}
+                  >
+                    Deactivate
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  className="btn-primary text-xs"
+                  onClick={() => void openLifecycleModal("active", "Reactivate instructor")}
+                >
+                  Reactivate
+                </button>
+              )}
+              <button
+                type="button"
+                className="btn-secondary text-xs text-rose-400"
+                onClick={() => void openLifecycleModal("delete", "Delete instructor permanently", true)}
+              >
+                Delete permanently
+              </button>
+            </div>
+          </div>
+          <LifecycleAuditList schoolId={school.id} entityId={id} refreshKey={auditRefresh} />
+        </div>
+      )}
+
+      {lcModal && school ? (
+        <LifecycleDialog
+          open={Boolean(lcModal)}
+          onClose={() => setLcModal(null)}
+          title={lcModal.title}
+          targetStatus={lcModal.target}
+          isDelete={lcModal.isDelete}
+          impact={lcImpact}
+          showLessonResolution={!lcModal.isDelete && lcModal.target !== "active"}
+          replacementOptions={otherInstructors}
+          replacementLabel="Reassign upcoming lessons to"
+          showRevokeMembership={!lcModal.isDelete && lcModal.target !== "active"}
+          onSubmit={async (payload) => {
+            if (lcModal.isDelete) {
+              await api(`/schools/${school.id}/lifecycle/instructors/${id}`, {}, "DELETE");
+              router.push("/instructors");
+              return;
+            }
+            await api(`/schools/${school.id}/lifecycle/instructors/${id}/transition`, {
+              target_status: lcModal.target,
+              reason: payload.reason,
+              notes: payload.notes || null,
+              lesson_action: payload.lesson_action,
+              reassign_to_instructor_id:
+                payload.lesson_action === "reassign" ? payload.reassign_to_id || null : null,
+              revoke_membership: payload.revoke_membership,
+            });
+            setAuditRefresh((x) => x + 1);
+            await load();
+          }}
+        />
+      ) : null}
     </RecordWorkspace>
   );
 }

@@ -11,6 +11,7 @@ import {
   useUnsavedChanges,
 } from "../../../../components/ui/FormLayout";
 import { RecordWorkspace } from "../../../../components/ui/RecordWorkspace";
+import { LifecycleAuditList, LifecycleDialog } from "../../../../components/ui/LifecycleControls";
 import { StatusBadge } from "../../../../components/ui/StatusBadge";
 import { api } from "../../../../lib/api";
 import {
@@ -84,6 +85,30 @@ export default function LearnerWorkspacePage() {
   >([]);
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [lcModal, setLcModal] = useState<{ target: string; isDelete: boolean; title: string } | null>(null);
+  const [lcImpact, setLcImpact] = useState<{
+    can_delete: boolean;
+    blockers: string[];
+    upcoming_lessons?: number;
+    historical_lessons?: number;
+    active_enrollments?: number;
+    outstanding_paise?: number;
+  } | null>(null);
+  const [auditRefresh, setAuditRefresh] = useState(0);
+
+  async function openLifecycleModal(target: string, title: string, isDelete = false) {
+    if (!school || !id) return;
+    setError("");
+    try {
+      const imp = await api<typeof lcImpact>(
+        `/schools/${school.id}/lifecycle/learners/${id}/impact`,
+      );
+      setLcImpact(imp);
+      setLcModal({ target, isDelete, title });
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
 
   useUnsavedChanges(dirty);
 
@@ -497,6 +522,85 @@ export default function LearnerWorkspacePage() {
           </p>
         </div>
       )}
+
+      {profile && school && (
+        <div className="panel grid gap-3 mt-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-base font-semibold">Learner lifecycle management</h2>
+              <p className="text-xs text-muted">
+                Suspend, withdraw, archive, reactivate, or permanently delete unused learner profiles while preserving financial and training history.
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                className="btn-secondary text-xs"
+                onClick={() => void openLifecycleModal("suspended", "Suspend learner")}
+              >
+                Suspend
+              </button>
+              <button
+                type="button"
+                className="btn-secondary text-xs"
+                onClick={() => void openLifecycleModal("withdrawn", "Withdraw learner")}
+              >
+                Withdraw
+              </button>
+              <button
+                type="button"
+                className="btn-secondary text-xs"
+                onClick={() => void openLifecycleModal("archived", "Archive learner")}
+              >
+                Archive
+              </button>
+              <button
+                type="button"
+                className="btn-primary text-xs"
+                onClick={() => void openLifecycleModal("active", "Reactivate learner")}
+              >
+                Reactivate
+              </button>
+              <button
+                type="button"
+                className="btn-secondary text-xs text-rose-400"
+                onClick={() => void openLifecycleModal("delete", "Delete learner permanently", true)}
+              >
+                Delete permanently
+              </button>
+            </div>
+          </div>
+          <LifecycleAuditList schoolId={school.id} entityId={id} refreshKey={auditRefresh} />
+        </div>
+      )}
+
+      {lcModal && school ? (
+        <LifecycleDialog
+          open={Boolean(lcModal)}
+          onClose={() => setLcModal(null)}
+          title={lcModal.title}
+          targetStatus={lcModal.target}
+          isDelete={lcModal.isDelete}
+          impact={lcImpact}
+          showRevokeMembership={!lcModal.isDelete && lcModal.target !== "active"}
+          onSubmit={async (payload) => {
+            if (lcModal.isDelete) {
+              await api(`/schools/${school.id}/lifecycle/learners/${id}`, {}, "DELETE");
+              router.push("/learners");
+              return;
+            }
+            await api(`/schools/${school.id}/lifecycle/learners/${id}/transition`, {
+              target_status: lcModal.target,
+              reason: payload.reason,
+              notes: payload.notes || null,
+              cancel_upcoming_lessons: true,
+              revoke_membership: payload.revoke_membership,
+            });
+            setAuditRefresh((x) => x + 1);
+            await load();
+          }}
+        />
+      ) : null}
     </RecordWorkspace>
   );
 }

@@ -87,7 +87,7 @@ export default function LearnersPage() {
     schoolId: school?.id,
     defaultSortBy: "name",
     defaultSortDir: "asc",
-    initialFilters: { status: "all", instructor_id: "all" },
+    initialFilters: { status: "all", lifecycle_status: "active", instructor_id: "all" },
   });
   const [profile, setProfile] = useState<LearnerProfile | null>(null);
   const [guardians, setGuardians] = useState<GuardianRow[]>([]);
@@ -383,6 +383,18 @@ export default function LearnersPage() {
         onRowClick={(r) => router.push(`/learners/${r.id}`)}
         filters={
           <div className="flex flex-wrap items-center gap-2">
+            <select
+              aria-label="Learner lifecycle filter"
+              value={table.filters.lifecycle_status ?? "active"}
+              onChange={(e) => table.setFilter("lifecycle_status", e.target.value)}
+              className="w-auto min-h-10 text-sm"
+            >
+              <option value="active">Active learners</option>
+              <option value="suspended">Suspended</option>
+              <option value="withdrawn">Withdrawn</option>
+              <option value="archived">Archived</option>
+              <option value="all">All learners</option>
+            </select>
             <select
               aria-label="Enrollment status filter"
               value={table.filters.status ?? "all"}

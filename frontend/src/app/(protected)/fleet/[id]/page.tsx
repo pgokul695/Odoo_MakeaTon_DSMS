@@ -8,6 +8,7 @@ import { useWorkspace } from "../../../../components/WorkspaceContext";
 import { Dialog } from "../../../../components/ui/Dialog";
 import { FormField } from "../../../../components/ui/FormLayout";
 import { RecordWorkspace } from "../../../../components/ui/RecordWorkspace";
+import { LifecycleAuditList, LifecycleDialog } from "../../../../components/ui/LifecycleControls";
 import { StatusBadge } from "../../../../components/ui/StatusBadge";
 import { api } from "../../../../lib/api";
 
@@ -43,6 +44,17 @@ export default function VehicleWorkspacePage() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
   const searchParams = useSearchParams();
+  const [lcModal, setLcModal] = useState<{ target: string; isDelete: boolean; title: string } | null>(null);
+  const [lcImpact, setLcImpact] = useState<{
+    can_delete: boolean;
+    blockers: string[];
+    upcoming_lessons?: number;
+    historical_lessons?: number;
+    active_work_orders?: number;
+    active_restrictions?: number;
+  } | null>(null);
+  const [otherVehicles, setOtherVehicles] = useState<Array<{ id: string; label: string }>>([]);
+  const [auditRefresh, setAuditRefresh] = useState(0);
   const { workspace } = useWorkspace();
   const school = workspace?.active_school;
   const perms = new Set(school?.permissions ?? []);
@@ -81,6 +93,28 @@ export default function VehicleWorkspacePage() {
   function switchTab(next: string) {
     setTab(next);
     router.replace(`/fleet/${id}?tab=${next}`, { scroll: false });
+  }
+
+  async function openLifecycleModal(target: string, title: string, isDelete = false) {
+    if (!school || !id) return;
+    setError("");
+    try {
+      const [imp, vList] = await Promise.all([
+        api<typeof lcImpact>(`/schools/${school.id}/lifecycle/vehicles/${id}/impact`),
+        api<{ items: Array<{ id: string; fleet_code: string; registration_number: string }> }>(
+          `/schools/${school.id}/vehicles/paged?status=available&page_size=100`,
+        ),
+      ]);
+      setLcImpact(imp);
+      setOtherVehicles(
+        vList.items
+          .filter((x) => x.id !== id)
+          .map((x) => ({ id: x.id, label: `${x.fleet_code} · ${x.registration_number}` })),
+      );
+      setLcModal({ target, isDelete, title });
+    } catch (e) {
+      setError((e as Error).message);
+    }
   }
 
   async function submitIncident(e: React.FormEvent<HTMLFormElement>) {
@@ -400,6 +434,108 @@ export default function VehicleWorkspacePage() {
           </div>
         </form>
       </Dialog>
+
+      {v && school ? (
+        <div className="panel grid gap-3 mt-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-base font-semibold">Fleet lifecycle management</h2>
+              <p className="text-xs text-muted">
+                Mark unavailable, retire, record disposal/sale, archive, return to service, or permanently delete unused vehicle records.
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {v.operational_status !== "available" ? (
+                <button
+                  type="button"
+                  className="btn-primary text-xs"
+                  onClick={() => void openLifecycleModal("available", "Return vehicle to service")}
+                >
+                  Return to service
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="btn-secondary text-xs"
+                  onClick={() => void openLifecycleModal("unavailable", "Mark vehicle unavailable")}
+                >
+                  Mark unavailable
+                </button>
+              )}
+              <button
+                type="button"
+                className="btn-secondary text-xs"
+                onClick={() => void openLifecycleModal("out_of_service", "Mark out of service")}
+              >
+                Out of service
+              </button>
+              <button
+                type="button"
+                className="btn-secondary text-xs"
+                onClick={() => void openLifecycleModal("retired", "Retire vehicle")}
+              >
+                Retire
+              </button>
+              <button
+                type="button"
+                className="btn-secondary text-xs"
+                onClick={() => void openLifecycleModal("disposed", "Record vehicle disposal / sale")}
+              >
+                Record disposal
+              </button>
+              <button
+                type="button"
+                className="btn-secondary text-xs"
+                onClick={() => void openLifecycleModal("archived", "Archive vehicle")}
+              >
+                Archive
+              </button>
+              <button
+                type="button"
+                className="btn-secondary text-xs text-rose-400"
+                onClick={() => void openLifecycleModal("delete", "Delete vehicle permanently", true)}
+              >
+                Delete permanently
+              </button>
+            </div>
+          </div>
+          <LifecycleAuditList schoolId={school.id} entityId={id} refreshKey={auditRefresh} />
+        </div>
+      ) : null}
+
+      {lcModal && school ? (
+        <LifecycleDialog
+          open={Boolean(lcModal)}
+          onClose={() => setLcModal(null)}
+          title={lcModal.title}
+          targetStatus={lcModal.target}
+          isDelete={lcModal.isDelete}
+          impact={lcImpact}
+          showLessonResolution={!lcModal.isDelete && lcModal.target !== "available"}
+          replacementOptions={otherVehicles}
+          replacementLabel="Reassign upcoming lessons to"
+          showDisposalFields={!lcModal.isDelete && lcModal.target === "disposed"}
+          onSubmit={async (payload) => {
+            if (lcModal.isDelete) {
+              await api(`/schools/${school.id}/lifecycle/vehicles/${id}`, {}, "DELETE");
+              router.push("/fleet");
+              return;
+            }
+            await api(`/schools/${school.id}/lifecycle/vehicles/${id}/transition`, {
+              target_status: lcModal.target,
+              reason: payload.reason,
+              notes: payload.notes || null,
+              disposal_date: lcModal.target === "disposed" ? payload.disposal_date || null : null,
+              disposal_notes: lcModal.target === "disposed" ? payload.disposal_notes || null : null,
+              lesson_action: payload.lesson_action,
+              reassign_to_vehicle_id:
+                payload.lesson_action === "reassign" ? payload.reassign_to_id || null : null,
+            });
+            setAuditRefresh((x) => x + 1);
+            await load();
+          }}
+        />
+      ) : null}
     </div>
   );
 }
