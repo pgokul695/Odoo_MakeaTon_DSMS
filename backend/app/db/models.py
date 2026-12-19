@@ -1254,6 +1254,11 @@ class SchoolBillingConfig(Tenant, Base):
     invoice_seq: Mapped[int] = col(default=0, server_default="0")
     receipt_seq: Mapped[int] = col(default=0, server_default="0")
     payment_terms_days: Mapped[int] = col(default=7, server_default="7")
+    allow_partial_payments: Mapped[bool] = col(default=True, server_default="true")
+    min_installment_paise: Mapped[int] = col(default=100, server_default="100")
+    require_full_payment_before_training: Mapped[bool] = col(
+        default=False, server_default="false"
+    )
     installment_policy: Mapped[list] = col(JSON, default=list)
     supported_offline_methods: Mapped[list] = col(
         JSON, default=lambda: ["cash", "external_upi", "bank_transfer"]

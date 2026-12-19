@@ -262,6 +262,7 @@ def _record_confirmed_payment(
     recorded_by_member_id: UUID | None = None,
     collector_member_id: UUID | None = None,
     notes: str | None = None,
+    received_at: datetime | None = None,
     idempotency_key: str | None = None,
     actor: Actor | None = None,
 ) -> Payment:
@@ -319,6 +320,7 @@ def _record_confirmed_payment(
         recorded_by_member_id=recorded_by_member_id,
         collector_member_id=collector_member_id,
         notes=notes,
+        received_at=received_at or datetime.now(timezone.utc),
         idempotency_key=idempotency_key,
     )
     db.add(pmt)
@@ -392,6 +394,9 @@ class BillingConfigUpdateInput(BaseModel):
     invoice_prefix: str | None = Field(None, min_length=1, max_length=12)
     receipt_prefix: str | None = Field(None, min_length=1, max_length=12)
     payment_terms_days: int | None = Field(None, ge=0, le=180)
+    allow_partial_payments: bool | None = None
+    min_installment_paise: int | None = Field(None, ge=100)
+    require_full_payment_before_training: bool | None = None
     installment_policy: list[dict] | None = None
     supported_offline_methods: list[str] | None = None
 
@@ -440,6 +445,7 @@ class ManualPaymentInput(BaseModel):
     amount_paise: int = Field(..., ge=100)
     method: Literal["cash", "external_upi", "bank_transfer"] = "cash"
     external_reference: str | None = Field(None, max_length=120)
+    received_at: datetime | None = None
     notes: str | None = Field(None, max_length=500)
     idempotency_key: str | None = Field(None, max_length=100)
 
@@ -479,6 +485,9 @@ def get_billing_config(school_id: UUID, db: DB, m: Member):
         "invoice_prefix": cfg.invoice_prefix,
         "receipt_prefix": cfg.receipt_prefix,
         "payment_terms_days": cfg.payment_terms_days,
+        "allow_partial_payments": cfg.allow_partial_payments,
+        "min_installment_paise": cfg.min_installment_paise,
+        "require_full_payment_before_training": cfg.require_full_payment_before_training,
         "installment_policy": cfg.installment_policy or [],
         "supported_offline_methods": cfg.supported_offline_methods or [],
         "financial_timezone": cfg.financial_timezone,
@@ -894,8 +903,35 @@ def get_invoice_detail(school_id: UUID, invoice_id: UUID, db: DB, m: Member):
     adjs = db.scalars(
         select(FinancialAdjustment).filter_by(school_id=school_id, invoice_id=inv.id)
     ).all()
+    cfg = _get_or_create_billing_config(db, school_id)
+    lr_row = db.scalar(
+        select(Learner).filter_by(school_id=school_id, member_id=inv.learner_id)
+    )
+    lr_user = db.scalar(
+        select(User)
+        .join(Membership, Membership.user_id == User.id)
+        .filter(Membership.school_id == school_id, Membership.id == inv.learner_id)
+    )
+    collector_ids = {p.collector_member_id for p in pmts if p.collector_member_id}
+    collector_names: dict[UUID, str] = {}
+    if collector_ids:
+        for mid, uname in db.execute(
+            select(Membership.id, User.name)
+            .join(User, User.id == Membership.user_id)
+            .filter(Membership.school_id == school_id, Membership.id.in_(collector_ids))
+        ).all():
+            collector_names[mid] = uname
+    inv_dict = _serialize_invoice(inv)
+    inv_dict["learner_name"] = (
+        lr_row.display_name if lr_row and lr_row.display_name else (lr_user.name if lr_user else None)
+    )
     return {
-        "invoice": _serialize_invoice(inv),
+        "invoice": inv_dict,
+        "payment_policy": {
+            "allow_partial_payments": cfg.allow_partial_payments,
+            "min_installment_paise": cfg.min_installment_paise,
+            "require_full_payment_before_training": cfg.require_full_payment_before_training,
+        },
         "line_items": [
             {
                 "id": str(i.id),
@@ -916,8 +952,14 @@ def get_invoice_detail(school_id: UUID, invoice_id: UUID, db: DB, m: Member):
                 "amount_paise": p.amount_paise,
                 "allocated_paise": p.allocated_paise,
                 "unapplied_paise": p.unapplied_paise,
+                "currency": p.currency,
                 "method": p.method,
                 "source": p.source,
+                "external_reference": p.external_reference,
+                "gateway_payment_id": p.gateway_payment_id,
+                "collector_member_id": str(p.collector_member_id) if p.collector_member_id else None,
+                "collector_name": collector_names.get(p.collector_member_id) if p.collector_member_id else None,
+                "notes": p.notes,
                 "confirmation_status": p.confirmation_status,
                 "received_at": p.received_at,
             }
@@ -1006,11 +1048,22 @@ def create_razorpay_order(
     inv = db.scalar(select(Invoice).filter_by(school_id=school_id, id=invoice_id))
     require(inv is not None, 404, "Invoice not found")
     require(_can_access_learner_finance(db, m, inv.learner_id), 403, "Access denied")
+    lock(db, f"inv:{invoice_id}")
+    require(inv.document_status != "VOID", 409, "Cannot pay a cancelled/void invoice")
     outstanding = max(0, inv.total_paise - inv.paid_paise)
     require(outstanding > 0, 409, "Invoice has no remaining balance")
 
+    cfg = _get_or_create_billing_config(db, school_id)
     req_amt = data.amount_paise or outstanding
     require(100 <= req_amt <= outstanding, 422, "Payment amount must be between ₹1 and outstanding balance")
+    if not cfg.allow_partial_payments:
+        require(req_amt == outstanding, 422, "School policy requires full payment of the outstanding balance")
+    elif req_amt < outstanding and outstanding >= max(100, cfg.min_installment_paise):
+        require(
+            req_amt >= max(100, cfg.min_installment_paise),
+            422,
+            f"Minimum partial payment is ₹{max(100, cfg.min_installment_paise) / 100:.2f}",
+        )
 
     gw = get_payment_gateway()
     try:
@@ -1173,6 +1226,22 @@ def record_manual_payment(
     _require_perm(db, m, "finance.collect")
     inv = db.scalar(select(Invoice).filter_by(school_id=school_id, id=data.invoice_id))
     require(inv is not None, 404, "Invoice not found")
+    lock(db, f"inv:{inv.id}")
+    require(inv.document_status != "VOID", 409, "Cannot record payment on a cancelled/void invoice")
+    outstanding = max(0, inv.total_paise - inv.paid_paise)
+    if outstanding > 0:
+        require(
+            100 <= data.amount_paise <= outstanding,
+            422,
+            "Payment amount must be between ₹1 and outstanding balance",
+        )
+        cfg = _get_or_create_billing_config(db, school_id)
+        if not cfg.allow_partial_payments:
+            require(
+                data.amount_paise == outstanding,
+                422,
+                "School policy requires full payment of the outstanding balance",
+            )
     r = roles(db, m)
     if "instructor" in r and not (r & {"owner", "admin", "office"}):
         lr = db.scalar(
@@ -1193,6 +1262,7 @@ def record_manual_payment(
         recorded_by_member_id=m.id,
         collector_member_id=m.id if data.method == "cash" else None,
         notes=data.notes,
+        received_at=data.received_at,
         idempotency_key=data.idempotency_key,
         actor=actor,
     )
@@ -1249,18 +1319,80 @@ def list_payments(school_id: UUID, db: DB, m: Member):
     }
 
 
-@router.get("/schools/{school_id}/payments/{payment_id}/receipt", response_class=HTMLResponse)
-def get_payment_receipt_html(school_id: UUID, payment_id: UUID, db: DB, m: Member):
+@router.get("/schools/{school_id}/payments/{payment_id}/receipt/data")
+def get_payment_receipt_data(school_id: UUID, payment_id: UUID, db: DB, m: Member):
     require(m.school_id == school_id, 403, "Access denied")
     pmt = db.scalar(select(Payment).filter_by(school_id=school_id, id=payment_id))
     require(pmt is not None, 404, "Payment not found")
     require(_can_access_learner_finance(db, m, pmt.learner_id), 403, "Access denied")
     cfg = _get_or_create_billing_config(db, school_id)
-    return HTMLResponse(
-        f"<html><body><h1>{escape(cfg.trading_name or 'Driving School')} — Receipt {escape(pmt.receipt_number)}</h1>"
-        f"<p>Amount: ₹{pmt.amount_paise / 100:.2f} · Method: {escape(pmt.method)} · Date: {pmt.received_at.isoformat()}</p>"
-        f"<p>Status: {escape(pmt.confirmation_status)}</p></body></html>"
+    inv = (
+        db.scalar(select(Invoice).filter_by(school_id=school_id, id=pmt.invoice_id))
+        if pmt.invoice_id
+        else None
     )
+    lr = db.scalar(select(Learner).filter_by(school_id=school_id, member_id=pmt.learner_id))
+    lr_user = db.scalar(
+        select(User)
+        .join(Membership, Membership.user_id == User.id)
+        .filter(Membership.school_id == school_id, Membership.id == pmt.learner_id)
+    )
+    collector_name = None
+    if pmt.collector_member_id:
+        collector_name = db.scalar(
+            select(User.name)
+            .join(Membership, Membership.user_id == User.id)
+            .filter(Membership.school_id == school_id, Membership.id == pmt.collector_member_id)
+        )
+    return {
+        "payment_id": str(pmt.id),
+        "receipt_number": pmt.receipt_number,
+        "invoice_id": str(inv.id) if inv else None,
+        "invoice_number": inv.invoice_number if inv else None,
+        "learner_id": str(pmt.learner_id),
+        "learner_name": (lr.display_name if lr and lr.display_name else (lr_user.name if lr_user else None)),
+        "amount_paise": pmt.amount_paise,
+        "allocated_paise": pmt.allocated_paise,
+        "unapplied_paise": pmt.unapplied_paise,
+        "currency": pmt.currency,
+        "method": pmt.method,
+        "source": pmt.source,
+        "confirmation_status": pmt.confirmation_status,
+        "received_at": pmt.received_at,
+        "external_reference": pmt.external_reference,
+        "gateway_payment_id": pmt.gateway_payment_id,
+        "collector_name": collector_name,
+        "notes": pmt.notes,
+        "school_name": cfg.trading_name or cfg.legal_name or "Driving School",
+        "invoice_total_paise": inv.total_paise if inv else None,
+        "invoice_paid_paise": inv.paid_paise if inv else None,
+        "invoice_outstanding_paise": max(0, inv.total_paise - inv.paid_paise) if inv else None,
+    }
+
+
+@router.get("/schools/{school_id}/payments/{payment_id}/receipt", response_class=HTMLResponse)
+def get_payment_receipt_html(school_id: UUID, payment_id: UUID, db: DB, m: Member):
+    data = get_payment_receipt_data(school_id, payment_id, db, m)
+    ref = data["gateway_payment_id"] or data["external_reference"] or "—"
+    return HTMLResponse(
+        f"<html><body><h1>{escape(data['school_name'])} — Receipt {escape(data['receipt_number'])}</h1>"
+        f"<p>Invoice: {escape(data['invoice_number'] or '—')} · Learner: {escape(data['learner_name'] or '—')}</p>"
+        f"<p>Amount: ₹{data['amount_paise'] / 100:.2f} · Method: {escape(data['method'])} ({escape(data['source'])})</p>"
+        f"<p>Date: {data['received_at'].isoformat()} · Reference: {escape(ref)}</p>"
+        f"<p>Collected by: {escape(data['collector_name'] or 'Online / Office')} · Status: {escape(data['confirmation_status'])}</p>"
+        f"</body></html>"
+    )
+
+
+@router.get("/schools/{school_id}/invoices/{invoice_id}/statement")
+def get_invoice_statement(school_id: UUID, invoice_id: UUID, db: DB, m: Member):
+    detail = get_invoice_detail(school_id, invoice_id, db, m)
+    return {
+        "invoice": detail["invoice"],
+        "payments": detail["payments"],
+        "adjustments": detail["adjustments"],
+        "generated_at": datetime.now(timezone.utc),
+    }
 
 
 @router.get("/schools/{school_id}/cash-custody")
