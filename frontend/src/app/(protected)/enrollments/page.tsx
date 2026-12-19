@@ -1,6 +1,7 @@
 "use client";
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { CheckCircle2, Plus } from "lucide-react";
 import { useWorkspace } from "../../../components/WorkspaceContext";
 import { DataTable } from "../../../components/ui/DataTable";
@@ -62,6 +63,7 @@ function formatInr(paise: number) {
 }
 
 export default function EnrollmentsPage() {
+  const router = useRouter();
   const searchParams = useSearchParams();
   const { workspace } = useWorkspace();
   const school = workspace?.active_school;
@@ -197,16 +199,10 @@ export default function EnrollmentsPage() {
             approvals.
           </p>
         </div>
-        {learners.length > 0 && courses.length > 0 && (
-          <button
-            type="button"
-            className="btn"
-            onClick={() => setCreating(true)}
-          >
-            <Plus size={17} aria-hidden />
-            New enrollment
-          </button>
-        )}
+        <Link href="/enrollments/new" className="btn-primary inline-flex items-center gap-1.5">
+          <Plus size={17} aria-hidden />
+          New enrollment
+        </Link>
       </div>
 
       {error && <p role="alert">{error}</p>}
@@ -229,7 +225,7 @@ export default function EnrollmentsPage() {
         error={table.error}
         onRetry={table.refresh}
         onRefresh={table.refresh}
-        onRowClick={(r) => openDetail(r.id)}
+        onRowClick={(r) => router.push(`/enrollments/${r.id}`)}
         filters={
           <select
             aria-label="Enrollment status"

@@ -336,6 +336,11 @@ class Enquiry(Tenant, Base):
     preferred_instructor_id: Mapped[UUID | None]
     assigned_member_id: Mapped[UUID | None]
     referral_code_id: Mapped[UUID | None]
+    interest_form_id: Mapped[UUID | None]
+    campaign_name: Mapped[str | None]
+    preferred_start_date: Mapped[date | None] = col(Date)
+    previous_experience: Mapped[str | None]
+    guardian_contact: Mapped[str | None]
     linked_learner_id: Mapped[UUID | None]
     status: Mapped[str] = col(default="NEW", server_default="NEW")
     last_contact_at: Mapped[datetime | None]
@@ -1949,4 +1954,75 @@ class LearnerFeedback(Tenant, Base):
             ["school_id", "learner_id"], ["learners.school_id", "learners.member_id"]
         ),
         CheckConstraint("rating is null or (rating >= 1 and rating <= 5)"),
+    )
+
+
+class InterestForm(Tenant, Base):
+    __tablename__ = "interest_forms"
+    slug: Mapped[str]
+    title: Mapped[str]
+    introduction: Mapped[str | None]
+    success_message: Mapped[str] = col(
+        default="Thank you! Our admissions team will contact you shortly.",
+        server_default="Thank you! Our admissions team will contact you shortly.",
+    )
+    status: Mapped[str] = col(default="draft", server_default="draft")
+    campaign_name: Mapped[str | None]
+    source_tag: Mapped[str] = col(
+        default="public_interest_form", server_default="public_interest_form"
+    )
+    default_assignee_member_id: Mapped[UUID | None]
+    default_referral_code_id: Mapped[UUID | None]
+    eligible_course_ids: Mapped[list] = col(JSON, default=list)
+    fields_config: Mapped[list] = col(JSON, default=list)
+    closing_at: Mapped[datetime | None]
+    require_consent: Mapped[bool] = col(default=True, server_default="true")
+    consent_text: Mapped[str] = col(
+        default="I consent to the driving school contacting me regarding driving courses and admissions.",
+        server_default="I consent to the driving school contacting me regarding driving courses and admissions.",
+    )
+    published_version: Mapped[int] = col(default=0, server_default="0")
+    created_by_member_id: Mapped[UUID | None]
+    updated: Mapped[datetime] = col(server_default=func.now(), onupdate=func.now())
+    __table_args__ = (
+        UniqueConstraint("school_id", "id"),
+        UniqueConstraint("school_id", "slug"),
+        CheckConstraint("status in ('draft','published','archived')"),
+        member_fk("default_assignee_member_id"),
+        member_fk("created_by_member_id"),
+        ForeignKeyConstraint(
+            ["school_id", "default_referral_code_id"],
+            ["referral_codes.school_id", "referral_codes.id"],
+        ),
+    )
+
+
+class InterestFormSubmission(Tenant, Base):
+    __tablename__ = "interest_form_submissions"
+    form_id: Mapped[UUID]
+    form_version: Mapped[int] = col(default=1, server_default="1")
+    enquiry_id: Mapped[UUID | None]
+    referral_code_id: Mapped[UUID | None]
+    idempotency_key: Mapped[str | None]
+    client_ip_hash: Mapped[str | None]
+    submitted_payload: Mapped[dict] = col(JSON, default=dict)
+    duplicate_of_enquiry_id: Mapped[UUID | None]
+    acknowledgement_sent: Mapped[bool] = col(default=False, server_default="false")
+    acknowledgement_error: Mapped[str | None]
+    __table_args__ = (
+        UniqueConstraint("school_id", "form_id", "idempotency_key"),
+        ForeignKeyConstraint(
+            ["school_id", "form_id"], ["interest_forms.school_id", "interest_forms.id"]
+        ),
+        ForeignKeyConstraint(
+            ["school_id", "enquiry_id"], ["enquiries.school_id", "enquiries.id"]
+        ),
+        ForeignKeyConstraint(
+            ["school_id", "duplicate_of_enquiry_id"],
+            ["enquiries.school_id", "enquiries.id"],
+        ),
+        ForeignKeyConstraint(
+            ["school_id", "referral_code_id"],
+            ["referral_codes.school_id", "referral_codes.id"],
+        ),
     )

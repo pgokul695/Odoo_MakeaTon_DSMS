@@ -232,6 +232,10 @@ def list_enquiries(
     status: str | None = Query(None),
     source: str | None = Query(None),
     assigned_member_id: UUID | None = Query(None),
+    interest_form_id: UUID | None = Query(None),
+    campaign_name: str | None = Query(None),
+    submitted_from: date | None = Query(None),
+    submitted_to: date | None = Query(None),
     overdue_only: bool = Query(False),
     page: int = Query(1, ge=1),
     page_size: int = Query(25, ge=1, le=500),
@@ -263,6 +267,14 @@ def list_enquiries(
         stmt = stmt.filter(Enquiry.source == source)
     if assigned_member_id:
         stmt = stmt.filter(Enquiry.assigned_member_id == assigned_member_id)
+    if interest_form_id:
+        stmt = stmt.filter(Enquiry.interest_form_id == interest_form_id)
+    if campaign_name and campaign_name.strip():
+        stmt = stmt.filter(Enquiry.campaign_name.ilike(f"%{campaign_name.strip()}%"))
+    if submitted_from:
+        stmt = stmt.filter(func.date(Enquiry.created) >= submitted_from)
+    if submitted_to:
+        stmt = stmt.filter(func.date(Enquiry.created) <= submitted_to)
     if overdue_only:
         stmt = stmt.filter(
             Enquiry.next_followup_at.is_not(None),
@@ -294,6 +306,9 @@ def list_enquiries(
                 "phone": e.phone,
                 "email": e.email,
                 "source": e.source,
+                "interest_form_id": str(e.interest_form_id) if e.interest_form_id else None,
+                "campaign_name": e.campaign_name,
+                "referral_code_id": str(e.referral_code_id) if e.referral_code_id else None,
                 "vehicle_interest": e.vehicle_interest,
                 "status": e.status,
                 "assigned_member_id": str(e.assigned_member_id)

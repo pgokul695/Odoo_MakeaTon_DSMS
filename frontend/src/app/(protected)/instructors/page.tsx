@@ -1,5 +1,7 @@
 "use client";
+import Link from "next/link";
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import { useWorkspace } from "../../../components/WorkspaceContext";
 import { DataTable } from "../../../components/ui/DataTable";
 import { Drawer } from "../../../components/ui/Drawer";
@@ -23,6 +25,7 @@ type InstructorItem = {
 };
 
 export default function InstructorsPage() {
+  const router = useRouter();
   const { workspace } = useWorkspace();
   const school = workspace?.active_school;
   const table = useServerTable<InstructorItem>({
@@ -106,6 +109,7 @@ export default function InstructorsPage() {
         error={table.error}
         onRetry={table.refresh}
         onRefresh={table.refresh}
+        onRowClick={(r) => router.push(`/instructors/${r.id}`)}
         filters={
           <div className="flex flex-wrap items-center gap-2">
             <select
@@ -166,13 +170,18 @@ export default function InstructorsPage() {
             hideable: false,
             cell: (r) =>
               canManage || r.id === school.member ? (
-                <button
-                  type="button"
-                  className="btn-secondary text-xs"
-                  onClick={() => setSelected(r)}
-                >
-                  Edit
-                </button>
+                <div className="flex gap-1.5" onClick={(e) => e.stopPropagation()}>
+                  <Link href={`/instructors/${r.id}`} className="btn-secondary text-xs">
+                    Workspace
+                  </Link>
+                  <button
+                    type="button"
+                    className="btn-secondary text-xs"
+                    onClick={() => setSelected(r)}
+                  >
+                    Quick edit
+                  </button>
+                </div>
               ) : null,
           },
         ]}

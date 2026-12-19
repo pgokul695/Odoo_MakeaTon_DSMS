@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { FileUp, UserCheck } from "lucide-react";
 import { useWorkspace } from "../../../components/WorkspaceContext";
 import { DataTable } from "../../../components/ui/DataTable";
@@ -67,6 +67,7 @@ type DocRow = {
 type InstructorOpt = { id: string; name: string };
 
 export default function LearnersPage() {
+  const router = useRouter();
   const searchParams = useSearchParams();
   const { workspace } = useWorkspace();
   const school = workspace?.active_school;
@@ -298,7 +299,7 @@ export default function LearnersPage() {
         error={table.error}
         onRetry={table.refresh}
         onRefresh={table.refresh}
-        onRowClick={(r) => openDrawer(r.id, school.id)}
+        onRowClick={(r) => router.push(`/learners/${r.id}`)}
         filters={
           <div className="flex flex-wrap items-center gap-2">
             <select

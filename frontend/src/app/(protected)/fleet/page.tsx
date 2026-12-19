@@ -1,5 +1,6 @@
 "use client";
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import { AlertTriangle, CarFront, Plus, ShieldAlert, Wrench } from "lucide-react";
 import { useWorkspace } from "../../../components/WorkspaceContext";
 import { DataTable, type DataColumn } from "../../../components/ui/DataTable";
@@ -102,6 +103,7 @@ function formatInr(paise: number) {
 }
 
 export default function FleetPage() {
+  const router = useRouter();
   const { workspace } = useWorkspace();
   const school = workspace?.active_school;
   const perms = new Set(school?.permissions ?? []);
@@ -424,7 +426,7 @@ export default function FleetPage() {
         onPageChange={table.setPage}
         onPageSizeChange={table.setPageSize}
         onRefresh={table.refresh}
-        onRowClick={(v) => void openDetail(v.id)}
+        onRowClick={(v) => router.push(`/fleet/${v.id}`)}
         selectable={canManage}
         selectedIds={selectedIds}
         onSelectionChange={setSelectedIds}

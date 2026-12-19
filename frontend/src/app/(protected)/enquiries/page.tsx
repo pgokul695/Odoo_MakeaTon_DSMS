@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { AlertTriangle, Check, Plus } from "lucide-react";
 import { useWorkspace } from "../../../components/WorkspaceContext";
+import { InterestFormsManager } from "../../../components/crm/InterestFormsManager";
 import { DataTable } from "../../../components/ui/DataTable";
 import { Drawer } from "../../../components/ui/Drawer";
 import { StatusBadge } from "../../../components/ui/StatusBadge";
@@ -56,6 +57,9 @@ export default function EnquiriesPage() {
   const searchParams = useSearchParams();
   const { workspace } = useWorkspace();
   const school = workspace?.active_school;
+  const [tab, setTab] = useState<"enquiries" | "forms">(
+    searchParams.get("tab") === "forms" ? "forms" : "enquiries",
+  );
   const table = useServerTable<EnquiryRow>({
     endpoint: school ? `/schools/${school.id}/enquiries` : null,
     schoolId: school?.id,
@@ -63,6 +67,8 @@ export default function EnquiriesPage() {
     defaultSortDir: "desc",
     initialFilters: {
       status: "all",
+      source: "all",
+      campaign_name: "",
       overdue_only: searchParams.get("overdue") === "1" ? "true" : "all",
     },
   });
@@ -281,101 +287,144 @@ export default function EnquiriesPage() {
         <div>
           <h1>Enquiries ({table.total})</h1>
           <p className="text-sm text-muted mt-1">
-            Leads, follow-ups, trial requests, and conversions.
+            Leads, public interest forms, follow-ups, trial requests, and conversions.
           </p>
         </div>
-        <button type="button" className="btn-primary" onClick={() => setCreating(true)}>
-          <Plus size={17} aria-hidden />
-          New enquiry
+        {tab === "enquiries" && (
+          <button type="button" className="btn-primary" onClick={() => setCreating(true)}>
+            <Plus size={17} aria-hidden />
+            New enquiry
+          </button>
+        )}
+      </div>
+
+      <div className="flex flex-wrap gap-2 border-b border-[var(--border)] pb-2">
+        <button
+          type="button"
+          className={tab === "enquiries" ? "btn-primary text-xs" : "btn-secondary text-xs"}
+          onClick={() => setTab("enquiries")}
+        >
+          Enquiries ({table.total})
+        </button>
+        <button
+          type="button"
+          className={tab === "forms" ? "btn-primary text-xs" : "btn-secondary text-xs"}
+          onClick={() => setTab("forms")}
+        >
+          Interest forms
         </button>
       </div>
 
       {error && <p role="alert">{error}</p>}
 
-      <DataTable
-        rows={table.rows}
-        rowKey={(r) => r.id}
-        total={table.total}
-        page={table.page}
-        pageSize={table.pageSize}
-        onPageChange={table.setPage}
-        onPageSizeChange={table.setPageSize}
-        search={table.searchInput}
-        onSearchChange={table.setSearchInput}
-        searchPlaceholder="Search name, phone, email, or code…"
-        loading={table.loading}
-        error={table.error}
-        onRetry={table.refresh}
-        onRefresh={table.refresh}
-        onRowClick={(r) => openDetail(r.id)}
-        filters={
-          <div className="flex flex-wrap items-center gap-2">
-            <select
-              aria-label="Filter by status"
-              value={table.filters.status ?? "all"}
-              onChange={(e) => table.setFilter("status", e.target.value)}
-              className="w-auto min-h-10 text-sm"
-            >
-              <option value="all">All statuses</option>
-              {STATUSES.map((s) => (
-                <option key={s} value={s}>
-                  {s.replaceAll("_", " ")}
-                </option>
-              ))}
-            </select>
-            <label className="inline-flex items-center gap-2 text-xs font-medium cursor-pointer">
+      {tab === "forms" ? (
+        <InterestFormsManager />
+      ) : (
+        <DataTable
+          rows={table.rows}
+          rowKey={(r) => r.id}
+          total={table.total}
+          page={table.page}
+          pageSize={table.pageSize}
+          onPageChange={table.setPage}
+          onPageSizeChange={table.setPageSize}
+          search={table.searchInput}
+          onSearchChange={table.setSearchInput}
+          searchPlaceholder="Search name, phone, email, or code…"
+          loading={table.loading}
+          error={table.error}
+          onRetry={table.refresh}
+          onRefresh={table.refresh}
+          onRowClick={(r) => router.push(`/enquiries/${r.id}`)}
+          filters={
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                aria-label="Filter by status"
+                value={table.filters.status ?? "all"}
+                onChange={(e) => table.setFilter("status", e.target.value)}
+                className="w-auto min-h-10 text-sm"
+              >
+                <option value="all">All statuses</option>
+                {STATUSES.map((s) => (
+                  <option key={s} value={s}>
+                    {s.replaceAll("_", " ")}
+                  </option>
+                ))}
+              </select>
+              <select
+                aria-label="Filter by source"
+                value={table.filters.source ?? "all"}
+                onChange={(e) => table.setFilter("source", e.target.value)}
+                className="w-auto min-h-10 text-sm"
+              >
+                <option value="all">All sources</option>
+                <option value="public_interest_form">Public interest form</option>
+                <option value="walk_in">Walk-in</option>
+                <option value="phone">Phone</option>
+                <option value="referral">Referral</option>
+                <option value="office">Office</option>
+              </select>
               <input
-                type="checkbox"
-                checked={table.filters.overdue_only === "true"}
-                onChange={(e) =>
-                  table.setFilter("overdue_only", e.target.checked ? "true" : "all")
-                }
+                aria-label="Filter by campaign"
+                value={table.filters.campaign_name ?? ""}
+                onChange={(e) => table.setFilter("campaign_name", e.target.value)}
+                placeholder="Campaign…"
+                className="w-36 min-h-10 text-sm"
               />
-              Overdue follow-ups
-            </label>
-          </div>
-        }
-        columns={[
-          {
-            key: "name",
-            header: "Prospect",
-            hideable: false,
-            cell: (r) => (
-              <div>
-                <div className="font-medium">{r.name}</div>
-                <div className="text-xs text-muted">{r.enquiry_code}</div>
-              </div>
-            ),
-          },
-          {
-            key: "contact",
-            header: "Contact",
-            cell: (r) => r.phone || r.email || <span className="text-muted">None</span>,
-          },
-          {
-            key: "source",
-            header: "Source",
-            cell: (r) => r.source.replaceAll("_", " "),
-          },
-          {
-            key: "followup",
-            header: "Next follow-up",
-            cell: (r) =>
-              r.next_followup_at ? (
-                <span className="text-xs">
-                  {new Date(r.next_followup_at).toLocaleDateString()}
-                </span>
-              ) : (
-                <span className="text-muted">—</span>
+              <label className="inline-flex items-center gap-2 text-xs font-medium cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={table.filters.overdue_only === "true"}
+                  onChange={(e) =>
+                    table.setFilter("overdue_only", e.target.checked ? "true" : "all")
+                  }
+                />
+                Overdue follow-ups
+              </label>
+            </div>
+          }
+          columns={[
+            {
+              key: "name",
+              header: "Prospect",
+              hideable: false,
+              cell: (r) => (
+                <div>
+                  <div className="font-medium">{r.name}</div>
+                  <div className="text-xs text-muted">{r.enquiry_code}</div>
+                </div>
               ),
-          },
-          {
-            key: "status",
-            header: "Status",
-            cell: (r) => <StatusBadge status={r.status} />,
-          },
-        ]}
-      />
+            },
+            {
+              key: "contact",
+              header: "Contact",
+              cell: (r) => r.phone || r.email || <span className="text-muted">None</span>,
+            },
+            {
+              key: "source",
+              header: "Source",
+              cell: (r) => r.source.replaceAll("_", " "),
+            },
+            {
+              key: "followup",
+              header: "Next follow-up",
+              cell: (r) =>
+                r.next_followup_at ? (
+                  <span className="text-xs">
+                    {new Date(r.next_followup_at).toLocaleDateString()}
+                  </span>
+                ) : (
+                  <span className="text-muted">—</span>
+                ),
+            },
+            {
+              key: "status",
+              header: "Status",
+              cell: (r) => <StatusBadge status={r.status} />,
+            },
+          ]}
+        />
+      )}
 
       <Drawer
         open={creating}

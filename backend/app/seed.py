@@ -21,6 +21,8 @@ from app.db.models import (
     Instructor,
     InstructorQualification,
     InstructorShift,
+    InterestForm,
+    InterestFormSubmission,
     InventoryPart,
     Learner,
     LicenceJourney,
@@ -614,6 +616,109 @@ def _seed_phase8_school_data(db: Session, s: School, ids: dict) -> None:
         )
 
 
+def _seed_interest_forms_data(db: Session, s: School, ids: dict, owner):
+    from app.modules.interest_forms import default_fields_config
+
+    if db.scalar(select(InterestForm).filter_by(school_id=s.id, slug="general-admissions")):
+        return
+
+    car_course = db.scalar(select(Course).filter_by(school_id=s.id, code="CAR-STD"))
+    ref_isha = db.scalar(select(ReferralCode).filter_by(school_id=s.id, owner_member_id=ids["isha"]))
+
+    f_gen = InterestForm(
+        school_id=s.id,
+        slug="general-admissions",
+        title="General Driving Admissions",
+        introduction="Tell us what you would like to learn and our admissions desk will reach out.",
+        status="published",
+        published_version=1,
+        campaign_name="Website Admissions",
+        source_tag="public_interest_form",
+        default_assignee_member_id=ids["office"],
+        fields_config=default_fields_config(),
+        created_by_member_id=ids["owner"],
+    )
+    f_car = InterestForm(
+        school_id=s.id,
+        slug="car-learner-camp",
+        title="Car Learner Campus Drive",
+        introduction="Special batch for college learners with home pickup.",
+        status="published",
+        published_version=1,
+        campaign_name="College Drive 2026",
+        source_tag="public_interest_form",
+        default_assignee_member_id=ids["office"],
+        default_referral_code_id=ref_isha.id if ref_isha else None,
+        eligible_course_ids=[str(car_course.id)] if car_course else [],
+        fields_config=default_fields_config(),
+        created_by_member_id=ids["owner"],
+    )
+    f_draft = InterestForm(
+        school_id=s.id,
+        slug="weekend-refresher",
+        title="Weekend Refresher Batch (Draft)",
+        introduction="Draft form for upcoming weekend refresher sessions.",
+        status="draft",
+        campaign_name="Weekend Promo",
+        fields_config=default_fields_config(),
+        created_by_member_id=ids["owner"],
+    )
+    db.add_all([f_gen, f_car, f_draft])
+    db.flush()
+
+    e_new = Enquiry(
+        school_id=s.id,
+        enquiry_code="ENQ-EOI-01",
+        name="Neha Menon",
+        phone="9847011223",
+        phone_normalized="9847011223",
+        email="neha.menon@example.com",
+        source="public_interest_form",
+        vehicle_interest="car",
+        course_id=car_course.id if car_course else None,
+        assigned_member_id=ids["office"],
+        referral_code_id=ref_isha.id if ref_isha else None,
+        interest_form_id=f_car.id,
+        campaign_name=f_car.campaign_name,
+        status="NEW",
+    )
+    e_conv = Enquiry(
+        school_id=s.id,
+        enquiry_code="ENQ-EOI-02",
+        name="Rohan Nair",
+        phone="9847099887",
+        phone_normalized="9847099887",
+        email="rohan.nair@example.com",
+        source="public_interest_form",
+        vehicle_interest="car",
+        course_id=car_course.id if car_course else None,
+        assigned_member_id=ids["office"],
+        interest_form_id=f_gen.id,
+        campaign_name=f_gen.campaign_name,
+        status="CONVERTED",
+    )
+    db.add_all([e_new, e_conv])
+    db.flush()
+
+    db.add_all([
+        InterestFormSubmission(
+            school_id=s.id,
+            form_id=f_car.id,
+            form_version=1,
+            enquiry_id=e_new.id,
+            referral_code_id=ref_isha.id if ref_isha else None,
+            submitted_payload={"full_name": "Neha Menon", "phone": "9847011223"},
+        ),
+        InterestFormSubmission(
+            school_id=s.id,
+            form_id=f_gen.id,
+            form_version=1,
+            enquiry_id=e_conv.id,
+            submitted_payload={"full_name": "Rohan Nair", "phone": "9847099887"},
+        ),
+    ])
+
+
 def seed(db):
     if settings.app_env not in ("development", "test"):
         raise RuntimeError("Only development and test databases may be seeded")
@@ -634,6 +739,7 @@ def seed(db):
                 _seed_phase3_school_data(db, s, ids, owner)
                 _seed_phase5_school_data(db, s, ids, owner)
                 _seed_phase8_school_data(db, s, ids)
+                _seed_interest_forms_data(db, s, ids, owner)
             continue
         s = School(
             slug=slug,
@@ -677,6 +783,7 @@ def seed(db):
         _seed_phase3_school_data(db, s, ids, owner)
         _seed_phase5_school_data(db, s, ids, owner)
         _seed_phase8_school_data(db, s, ids)
+        _seed_interest_forms_data(db, s, ids, owner)
 
 
 if __name__ == "__main__":

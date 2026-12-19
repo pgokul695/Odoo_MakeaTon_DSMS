@@ -6,40 +6,54 @@ export function Dialog({
   open,
   title,
   description,
+  size = "md",
+  dirty = false,
   onClose,
   children,
 }: {
   open: boolean;
   title: string;
   description?: string;
+  size?: "sm" | "md" | "lg";
+  dirty?: boolean;
   onClose: () => void;
   children: React.ReactNode;
 }) {
   const dialogRef = useRef<HTMLDivElement>(null);
   const previousFocus = useRef<HTMLElement | null>(null);
 
+  const handleClose = () => {
+    if (dirty && !window.confirm("Discard unsaved changes?")) return;
+    onClose();
+  };
+
   useEffect(() => {
     if (!open) return;
     previousFocus.current = document.activeElement as HTMLElement | null;
     dialogRef.current?.focus();
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") {
+        if (dirty && !window.confirm("Discard unsaved changes?")) return;
+        onClose();
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => {
       window.removeEventListener("keydown", onKey);
       previousFocus.current?.focus();
     };
-  }, [open, onClose]);
+  }, [open, onClose, dirty]);
 
   if (!open) return null;
 
+  const maxW = size === "sm" ? "max-w-sm" : size === "lg" ? "max-w-2xl" : "max-w-md";
+
   return (
     <div
-      className="fixed inset-0 z-50 grid place-items-center p-4 bg-black/45"
+      className="fixed inset-0 z-50 grid place-items-center p-4 bg-black/45 overflow-y-auto"
       role="presentation"
       onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
+        if (e.target === e.currentTarget) handleClose();
       }}
     >
       <div
@@ -48,7 +62,7 @@ export function Dialog({
         aria-modal="true"
         aria-labelledby="dialog-title"
         tabIndex={-1}
-        className="panel w-full max-w-md shadow-xl grid gap-4"
+        className={`panel w-full ${maxW} shadow-xl grid gap-4 my-auto`}
       >
         <div className="flex items-start justify-between gap-3">
           <div>
@@ -61,7 +75,7 @@ export function Dialog({
             type="button"
             aria-label="Close dialog"
             className="grid place-items-center size-11 rounded-full text-muted hover:text-primary shrink-0"
-            onClick={onClose}
+            onClick={handleClose}
           >
             <X size={18} />
           </button>

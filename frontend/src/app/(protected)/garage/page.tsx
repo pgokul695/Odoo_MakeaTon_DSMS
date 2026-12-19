@@ -1,6 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import { Plus, Wrench } from "lucide-react";
 import { useWorkspace } from "../../../components/WorkspaceContext";
 import { DataTable, type DataColumn } from "../../../components/ui/DataTable";
@@ -36,6 +37,7 @@ type PartItem = {
 };
 
 export default function GaragePage() {
+  const router = useRouter();
   const { workspace } = useWorkspace();
   const school = workspace?.active_school;
   const enabled = school?.capabilities.includes("garage.work_orders");
@@ -347,6 +349,7 @@ export default function GaragePage() {
           onPageChange={woTable.setPage}
           onPageSizeChange={woTable.setPageSize}
           onRefresh={() => void load()}
+          onRowClick={(wo) => router.push(`/garage/work-orders/${wo.id}`)}
           emptyTitle="No work orders yet."
           filters={
             <>

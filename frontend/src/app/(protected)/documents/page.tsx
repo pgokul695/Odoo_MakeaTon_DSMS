@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import { useCallback, useState } from "react";
 import { FileSearch, Play, RefreshCw } from "lucide-react";
 import { useWorkspace } from "../../../components/WorkspaceContext";
@@ -275,13 +276,12 @@ export default function DocumentsPage() {
                   <Play size={13} className="inline mr-1" />
                   {item.job_status ? "Reprocess" : "Extract"}
                 </button>
-                <button
-                  type="button"
+                <Link
+                  href={`/documents/${item.id}`}
                   className="btn-primary text-xs"
-                  onClick={() => openDetail(item.id)}
                 >
                   Review
-                </button>
+                </Link>
               </div>
             ),
           },

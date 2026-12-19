@@ -1,5 +1,6 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import { CreditCard, IndianRupee, Receipt } from "lucide-react";
 import { useWorkspace } from "../../../components/WorkspaceContext";
 import { DataTable, type DataColumn } from "../../../components/ui/DataTable";
@@ -58,6 +59,7 @@ function fmtInr(paise: number) {
 }
 
 export default function FinancePage() {
+  const router = useRouter();
   const { workspace } = useWorkspace();
   const school = workspace?.active_school;
   const roles = new Set(school?.roles ?? []);
@@ -366,7 +368,7 @@ export default function FinancePage() {
             invTable.refresh();
             void load();
           }}
-          onRowClick={(inv) => void openInvoice(inv.id)}
+          onRowClick={(inv) => router.push(`/finance/invoices/${inv.id}`)}
           emptyTitle="No invoices found."
           filters={
             <select
